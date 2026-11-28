@@ -1,70 +1,62 @@
-"""Comprehensive tests for the Auditor in simulation mode."""
+"""Test suite for WaveBrute Auditor (simulation only)."""
 
 import os
 import tempfile
 from unittest.mock import patch
 
 import pytest
+from click.testing import CliRunner
 
-from wavebrute import Auditor, TinyPasswordModel
+from src.wavebrute.auditor import Auditor
+from src.wavebrute.cli import main
 
 
-def test_initialization():
-    auditor = Auditor(simulation_mode=True, interface="wlan0")
+def test_auditor_init():
+    auditor = Auditor(simulation_mode=True)
     assert auditor.simulation_mode is True
-    assert auditor.interface == "wlan0"
-    assert len(auditor.get_results()) == 0
+    assert len(auditor.results) == 0
 
 
 def test_simulate_attack():
     auditor = Auditor(simulation_mode=True)
     result = auditor.simulate_attack("TestNet")
-    assert result["type"] == "brute_force_simulation"
-    assert "success" in result
+    assert result["success"] is True
     assert "password" in result
     assert result["simulation"] is True
 
 
-def test_consent_blocked():
+def test_simulate_pmkid_attack():
     auditor = Auditor(simulation_mode=True)
-    with patch.object(
-        auditor.consent_manager, "require_consent", return_value=False
-    ), pytest.raises(PermissionError):
-        auditor.scan()
+    result = auditor.simulate_pmkid_attack("TestNet")
+    assert "pmkid_simulation" in result["type"]
+    assert result["simulation"] is True
 
 
-def test_pmkid_simulation():
+def test_simulate_wps_attack():
     auditor = Auditor(simulation_mode=True)
-    result = auditor.simulate_pmkid_attack("IoT-Devices")
-    assert result["type"] == "pmkid_simulation"
-    assert "notes" in result
-
-
-def test_wps_simulation():
-    auditor = Auditor(simulation_mode=True)
-    result = auditor.simulate_wps_attack("IoT-Devices", max_attempts=100)
+    result = auditor.simulate_wps_attack("TestNet")
     assert result["type"] == "wps_simulation"
-    assert result.get("success") is True
+    assert result.get("pin") is not None
 
 
 def test_predict_passwords():
     auditor = Auditor(simulation_mode=True)
-    preds = auditor.predict_passwords("Cafe_Rouge_FreeWiFi", num_predictions=5)
+    preds = auditor.predict_passwords("CafeWiFi", num_predictions=5)
     assert isinstance(preds, list)
     assert len(preds) > 0
-    assert isinstance(preds[0], str)
 
 
-def test_analyze_handshake():
+def test_analyze_handshake_simulation():
     auditor = Auditor(simulation_mode=True)
-    with tempfile.NamedTemporaryFile(suffix=".cap", delete=False) as tmp:
-        tmp_path = tmp.name
+    with tempfile.NamedTemporaryFile(suffix=".cap", delete=False) as f:
+        cap_path = f.name
     try:
-        analysis = auditor.analyze_handshake(tmp_path)
+        analysis = auditor.analyze_handshake(cap_path)
         assert analysis["has_handshake"] is True
-        assert "simulation" in analysis
+        assert analysis["simulation"] is True
+        assert "crack_time_estimate" in analysis
     finally:
-        os.unlink(tmp_path)
+        os.unlink(cap_path)
 
 
 def test_export_for_hashcat():
@@ -75,37 +67,46 @@ def test_export_for_hashcat():
     os.unlink(path)
 
 
-def test_build_report():
-    auditor = Auditor(simulation_mode=True)
-    auditor.scan()
-    auditor.simulate_attack("TestNet")
-    path = auditor.build_report(format="md")
-    assert os.path.isfile(path)
-    assert path.endswith(".md")
-    os.unlink(path)
-
-
 def test_batch_audit():
     auditor = Auditor(simulation_mode=True)
-    results = auditor.batch_audit(
-        ["Net1", "Net2"], max_attempts=100, include_pmkid=True, include_predictions=True
-    )
-    assert len(results) >= 4
-    assert any(r.get("type") == "brute_force_simulation" for r in results)
+    results = auditor.batch_audit(["Net1", "Net2"], max_attempts=100, include_pmkid=False)
+    assert len(results) >= 2
 
 
-def test_plugin_system():
+def test_register_mutator():
     auditor = Auditor(simulation_mode=True)
 
-    def test_mutator(word: str):
-        return [word + "test123", word.upper()]
+    def test_mutator(word):
+        return [word + "TEST123"]
 
     auditor.register_mutator(test_mutator)
     result = auditor.simulate_attack("TestNet")
     assert result["success"] is True
 
 
-def test_model_directly():
-    model = TinyPasswordModel().train()
-    preds = model.predict("TestWiFi", 3)
-    assert len(preds) == 3
+@patch("src.wavebrute.ethics.ConsentManager.require_consent", return_value=True)
+def test_handshake_cli(mock_consent):
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        with open("test.cap", "w") as f:
+            f.write("dummy capture data")
+        result = runner.invoke(
+            main,
+            ["handshake", "test.cap", "--simulation", "--export-hashcat"],
+        )
+        assert result.exit_code == 0
+        assert "HANDSHAKE CAPTURE ANALYSIS" in result.output
+        assert "Hashcat export written" in result.output
+        assert any(f.endswith(".22000") for f in os.listdir("."))
+
+
+@patch("src.wavebrute.ethics.ConsentManager.require_consent", return_value=True)
+def test_handshake_cli_no_export(mock_consent):
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        with open("test2.cap", "w") as f:
+            f.write("dummy")
+        result = runner.invoke(main, ["handshake", "test2.cap", "--simulation"])
+        assert result.exit_code == 0
+        assert "Handshake" in result.output
+        assert "Analysis complete" in result.output

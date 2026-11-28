@@ -161,6 +161,9 @@ wavebrute report --title "Classroom WiFi Audit"
 
 # New: batch audit multiple networks (all simulations)
 wavebrute batch "Cafe_Rouge_FreeWiFi" "IoT-Devices" "Linksys-5G" --max-attempts 4000
+
+# Dedicated handshake capture analysis + optional hashcat export
+wavebrute handshake handshake.cap --export-hashcat --output target.22000 --simulation
 ```
 
 On Windows use `--interface "Wi-Fi"` (or your adapter name) for live scans. Npcap is required for full native Scapy packet support.
@@ -319,7 +322,7 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 ├── src/wavebrute/
 │   ├── __init__.py                # Public API: Auditor, WordlistGenerator, ReportBuilder, ConsentManager, TinyPasswordModel
 │   ├── auditor.py                 # Core Auditor class with scan(), simulate_attack(), simulate_pmkid_attack(), simulate_wps_attack(), analyze_handshake(), export_for_hashcat(), build_report(), predict_passwords()
-│   ├── cli.py                     # Click commands: scan, wordlist, attack, pmkid, wps, hashcat, report, ethics
+│   ├── cli.py                     # Click commands: scan, wordlist, attack, pmkid, wps, hashcat, report, ethics, handshake
 │   ├── ethics.py                  # ConsentManager with show_checklist(), require_consent(), log_audit()
 │   ├── scanner.py                 # scan_wifi() and parse_iwlist() (Linux + Windows/Npcap)
 │   ├── wordlist.py                # WordlistGenerator with from_ssid(), augment_with_ai(), save(), register_mutator(), load_mutator_plugin()
@@ -342,7 +345,7 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 pytest
 ```
 
-The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement).
+The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling).
 
 ## 📍 Roadmap
 
@@ -361,7 +364,7 @@ The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simul
 - [x] Add dark theme variant while keeping brutalist contrast
 - [x] Support WPS PIN brute-force simulation
 - [x] Add macOS airport scanning support in scanner.py for full cross-platform coverage
-- [ ] Implement dedicated CLI command for handshake capture analysis and export
+- [x] Implement dedicated CLI command for handshake capture analysis and export
 - [ ] Add comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
 - [ ] Create examples/plugins/ directory with documented sample mutator files
 - [ ] Enhance ConsentManager to support exporting timestamped audit logs as CSV

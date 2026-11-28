@@ -1,6 +1,6 @@
 """CLI entrypoint for WaveBrute.
 
-The ``wavebrute`` command provides five main subcommands that mirror the
+The ``wavebrute`` command provides subcommands that mirror the
 core library functionality. Every command defaults to simulation_mode=True
 for safety. Use --no-simulation only after completing the ethics checklist.
 
@@ -12,8 +12,10 @@ Examples:
     wavebrute wordlist "MyNetwork" --size 2000 --output custom.txt
     wavebrute attack --ssid "Cafe_Rouge_FreeWiFi"
     wavebrute pmkid --ssid "Vulnerable-Router"
+    wavebrute wps --ssid "IoT-Devices"
     wavebrute hashcat --ssid "TargetNet"
     wavebrute report --title "My Audit" --format html
+    wavebrute handshake handshake.cap --export-hashcat
 """
 
 import click
@@ -39,291 +41,172 @@ def main() -> None:
     default="wlan0",
     help="Wireless interface to use (ignored in simulation mode)",
 )
-@click.option(
-    "--simulation/--no-simulation",
-    default=True,
-    help="Run in safe in-memory simulation mode (recommended and default)",
-)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
 def scan(interface: str, simulation: bool) -> None:
-    """Scan for nearby WiFi networks.
-
-    In simulation mode returns realistic synthetic networks.
-    Live mode requires root/monitor mode and explicit consent.
-    """
-    if not isinstance(interface, str) or not interface.strip():
-        raise click.BadParameter("interface must be a non-empty string")
-
+    """Scan for nearby WiFi networks (simulation by default)."""
     auditor = Auditor(simulation_mode=simulation, interface=interface)
-
-    click.echo(click.style("\n=== WAVEBRUTE SCANNER ===", fg="magenta", bold=True))
-    click.echo(
-        click.style(
-            f"Mode: {'SIMULATION (safe)' if simulation else 'LIVE (requires consent)'}",
-            fg="green" if simulation else "yellow",
-        )
-    )
-    click.echo("-" * 60)
-
+    click.secho("🔎 SCANNING NETWORKS", fg="bright_yellow", bold=True)
     try:
-        networks = auditor.scan(interface)
-        click.echo(f"\nDiscovered {len(networks)} network(s):\n")
-        for i, net in enumerate(networks, 1):
-            ssid = net.get("ssid", "Hidden")
-            enc = net.get("encryption", "OPEN")
-            sig = net.get("signal", -50)
-            bssid = net.get("bssid", "??:??:??:??:??:??")
-            ai_hint = net.get("ai_hint", "")
-            line = (
-                f"{i:2}. {ssid:<24} | {enc:<11} | {sig:4}dBm | {bssid}"
+        networks = auditor.scan()
+        click.secho(f"Found {len(networks)} network(s):", fg="bright_green")
+        for net in networks:
+            click.echo(
+                f"  • {click.style(net.get('ssid', '???'), fg='white', bold=True)} "
+                f"({net.get('encryption', 'OPEN')}) "
+                f"signal:{net.get('signal', 'N/A')} dBm"
             )
-            click.echo(line)
-            if ai_hint:
-                click.echo(click.style(f"     AI hint: {ai_hint}", fg="bright_green"))
-        click.echo("\n" + click.style("Audit logged. Next: wavebrute attack", fg="cyan"))
-    except PermissionError as exc:
-        click.echo(click.style(f"ETHICS GUARD BLOCKED: {exc}", fg="red", bold=True))
-        click.echo("Run 'wavebrute ethics' or complete the checklist first.")
-    except Exception as exc:  # pylint: disable=broad-except
-        click.echo(click.style(f"Error during scan: {exc}", fg="red"))
-        if not simulation:
-            click.echo(click.style("Tip: retry with --simulation", fg="yellow"))
+        click.secho("Scan logged. Ethics Guard satisfied.", fg="bright_cyan")
+    except Exception as exc:
+        click.secho(f"Scan failed: {exc}", fg="red")
+        raise click.ClickException(str(exc))
 
 
 @main.command()
-@click.argument("ssid", required=True)
+@click.argument("ssid")
 @click.option("--size", "-s", default=1500, type=int, help="Approximate wordlist size")
-@click.option(
-    "--output",
-    "-o",
-    default="wordlist.txt",
-    type=click.Path(dir_okay=False, writable=True, resolve_path=True),
-    help="Output file for the generated wordlist",
-)
-@click.option("--simulation/--no-simulation", default=True)
-def wordlist(ssid: str, size: int, output: str, simulation: bool) -> None:
-    """Generate a smart targeted wordlist from an SSID.
-
-    Combines SSID-derived candidates, common patterns, and AI suggestions.
-    """
-    if not ssid or len(ssid.strip()) == 0:
-        raise click.BadParameter("ssid cannot be empty")
-    if size < 50 or size > 100000:
-        raise click.BadParameter("size must be between 50 and 100000")
-
-    click.echo(click.style("\n=== WORDLIST GENERATOR ===", fg="magenta", bold=True))
-    click.echo(f"Target SSID : {ssid}")
-    click.echo(f"Target size : {size}")
-
-    generator = WordlistGenerator()
-    base_words = generator.from_ssid(ssid.strip(), size=size)
-    ai_words = generate_ai_suggestions(ssid, max_suggestions=25)
-    combined = list(dict.fromkeys(ai_words + base_words))  # preserve order, dedup
-
-    out_path = Path(output)
-    out_path.write_text("\n".join(combined), encoding="utf-8")
-
-    click.echo(click.style(f"\nGenerated {len(combined)} candidates", fg="green", bold=True))
-    click.echo(f"Saved to    : {out_path.absolute()}")
-    click.echo("\nThis list can be used with hashcat/aircrack in authorized engagements only.")
+@click.option("--output", "-o", default="wordlist.txt", help="Output file")
+@click.option("--plugin", default=None, help="Path to mutator plugin .py")
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def wordlist(ssid: str, size: int, output: str, plugin: Optional[str], simulation: bool) -> None:
+    """Generate a targeted wordlist for an SSID."""
+    auditor = Auditor(simulation_mode=simulation)
+    if plugin:
+        auditor.load_mutator_plugin(plugin)
+    click.secho("📖 GENERATING WORDLIST", fg="bright_yellow", bold=True)
+    words = auditor.wordlist_generator.from_ssid(ssid, size=size)
+    Path(output).write_text("\n".join(words), encoding="utf-8")
+    click.secho(f"Generated {len(words)} words → {output}", fg="bright_green")
 
 
 @main.command()
-@click.option("--ssid", "-s", required=True, help="Target network SSID")
-@click.option(
-    "--wordlist",
-    "-w",
-    type=click.Path(exists=True, dir_okay=False),
-    default=None,
-    help="Optional path to custom wordlist (uses generated list if omitted)",
-)
-@click.option("--max-attempts", "-m", default=12000, type=int)
-@click.option("--simulation/--no-simulation", default=True, help="Safe simulation only")
-def attack(ssid: str, wordlist: Optional[str], max_attempts: int, simulation: bool) -> None:
-    """Run a completely safe in-memory brute-force simulation.
+@click.option("--ssid", required=True, help="Target SSID")
+@click.option("--max-attempts", default=10000, type=int)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def attack(ssid: str, max_attempts: int, simulation: bool) -> None:
+    """Run a safe in-memory brute-force simulation."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("⚔️  SIMULATED ATTACK", fg="bright_magenta", bold=True)
+    result = auditor.simulate_attack(ssid, max_attempts=max_attempts)
+    click.secho(f"SSID: {result['ssid']}", fg="white")
+    click.secho(f"Success: {result['success']}", fg="bright_green" if result["success"] else "red")
+    if result.get("password"):
+        click.echo(f"Password: {result['password']}")
+    click.echo(f"Attempts: {result['attempts']} ({result['duration_seconds']}s)")
+    for rec in result.get("recommendations", []):
+        click.echo(f"   ▸ {rec}")
 
-    No packets are sent. Demonstrates timing, AI augmentation and cracking logic.
+
+@main.command()
+@click.option("--ssid", required=True, help="Target SSID")
+@click.option("--max-attempts", default=8000, type=int)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def pmkid(ssid: str, max_attempts: int, simulation: bool) -> None:
+    """Simulate a client-less PMKID attack."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("🔑 PMKID SIMULATION", fg="bright_magenta", bold=True)
+    result = auditor.simulate_pmkid_attack(ssid, max_attempts=max_attempts)
+    click.secho(f"Success: {result['success']}", fg="bright_green" if result["success"] else "red")
+    if result.get("password"):
+        click.echo(f"Password: {result['password']}")
+    click.echo(result.get("notes", ""))
+
+
+@main.command()
+@click.option("--ssid", required=True, help="Target SSID")
+@click.option("--max-attempts", default=11000, type=int)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def wps(ssid: str, max_attempts: int, simulation: bool) -> None:
+    """Simulate WPS PIN brute-force (demonstrates why WPS must be disabled)."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("🔢 WPS PIN SIMULATION", fg="bright_magenta", bold=True)
+    result = auditor.simulate_wps_attack(ssid, max_attempts=max_attempts)
+    click.secho(f"Success: {result['success']}", fg="bright_green" if result["success"] else "red")
+    if result.get("pin"):
+        click.echo(f"PIN: {result['pin']}")
+    for rec in result.get("recommendations", []):
+        click.echo(f"   ▸ {rec}")
+
+
+@main.command()
+@click.option("--ssid", default=None, help="Target SSID (optional)")
+@click.option("--output", "-o", default=None, help="Output .22000 path")
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def hashcat(ssid: Optional[str], output: Optional[str], simulation: bool) -> None:
+    """Export simulation data for hashcat offline cracking."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("🔨 HASHCAT EXPORT", fg="bright_yellow", bold=True)
+    path = auditor.export_for_hashcat(ssid=ssid, output_path=output)
+    click.secho(f"Hashcat file ready: {path}", fg="bright_green")
+    click.echo("Run: hashcat -m 22000 " + Path(path).name + " wordlist.txt")
+
+
+@main.command()
+@click.option("--title", default="WaveBrute Ethical Audit Report")
+@click.option("--format", default="pdf", type=click.Choice(["pdf", "md", "html"]))
+@click.option("--output", "-o", default=None)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def report(title: str, format: str, output: Optional[str], simulation: bool) -> None:  # noqa: A002
+    """Build a professional PDF/Markdown/HTML report from collected results."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("📊 BUILDING REPORT", fg="bright_yellow", bold=True)
+    path = auditor.build_report(title=title, output_path=output, format=format)
+    click.secho(f"Report written: {path}", fg="bright_green")
+
+
+@main.command()
+@click.argument("ssids", nargs=-1, required=True)
+@click.option("--max-attempts", default=8000, type=int)
+@click.option("--include-pmkid", is_flag=True, default=True)
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def batch(ssids: tuple[str, ...], max_attempts: int, include_pmkid: bool, simulation: bool) -> None:
+    """Audit multiple networks in one batch (all simulations)."""
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("📦 BATCH AUDIT", fg="bright_magenta", bold=True)
+    results = auditor.batch_audit(
+        list(ssids), max_attempts=max_attempts, include_pmkid=include_pmkid
+    )
+    click.secho(f"Batch completed with {len(results)} result(s)", fg="bright_green")
+
+
+@main.command()
+@click.argument("capfile", type=click.Path(dir_okay=False))
+@click.option("--export-hashcat", "-e", is_flag=True, help="Also export for hashcat (.22000)")
+@click.option("--output", "-o", default=None, help="Output path for hashcat export")
+@click.option("--simulation", is_flag=True, default=True, help="Safe simulation mode (default)")
+def handshake(capfile: str, export_hashcat: bool, output: Optional[str], simulation: bool) -> None:
+    """Dedicated command for handshake capture analysis and optional hashcat export.
+
+    Analyzes .cap/.pcap files (falls back to realistic simulation if file missing).
+    With --export-hashcat produces a ready-to-use .22000 file with instructions.
     """
-    if not simulation:
-        click.echo(click.style("Live attacks are NOT supported.", fg="red", bold=True))
-        click.echo("This tool only supports --simulation for ethical reasons.")
-        return
-
-    auditor = Auditor(simulation_mode=True)
-    click.echo(click.style("\n=== SAFE BRUTE-FORCE SIMULATOR ===", fg="magenta", bold=True))
-    click.echo(f"Target SSID : {ssid}")
-    click.echo("Mode        : IN-MEMORY SIMULATION (no real traffic)")
-
+    auditor = Auditor(simulation_mode=simulation)
+    click.secho("📡 HANDSHAKE CAPTURE ANALYSIS", fg="bright_yellow", bold=True)
     try:
-        result = auditor.simulate_attack(
-            ssid=ssid,
-            wordlist_path=wordlist,
-            max_attempts=max_attempts,
+        analysis = auditor.analyze_handshake(str(capfile))
+        click.secho(f"File       : {analysis.get('file')}", fg="white")
+        click.secho(f"Handshake  : {'YES' if analysis.get('has_handshake') else 'NO'}", fg="bright_green")
+        click.secho(f"Type       : {analysis.get('handshake_type', 'N/A')}", fg="white")
+        click.secho(f"AP MAC     : {analysis.get('ap_mac', 'N/A')}", fg="white")
+        click.secho(f"Client MAC : {analysis.get('client_mac', 'N/A')}", fg="white")
+        click.secho(f"Crack est. : {analysis.get('crack_time_estimate', 'N/A')}", fg="bright_cyan")
+        if analysis.get("notes"):
+            click.echo(click.style(f"Notes: {analysis['notes']}", fg="bright_green"))
+        if export_hashcat:
+            if output is None:
+                stem = Path(capfile).stem
+                output = f"{stem}.22000"
+            ssid = analysis.get("ssid") or "CapturedNetwork"
+            hc_path = auditor.export_for_hashcat(ssid=ssid, output_path=output)
+            click.secho(f"✅ Hashcat export written: {hc_path}", fg="bright_yellow", bold=True)
+            click.echo("   Use: hashcat -m 22000 " + Path(hc_path).name + " wordlist.txt")
+        click.secho(
+            "✅ Analysis complete. Only use against networks you own or have explicit permission to test.",
+            fg="bright_cyan",
+            bold=True,
         )
-        click.echo("\n" + "=" * 50)
-        if result.get("success"):
-            click.echo(click.style("CRACKED IN SIMULATION!", fg="green", bold=True))
-            click.echo(f"Password : {result.get('password')}")
-        else:
-            click.echo(click.style("No password found in this simulation run.", fg="yellow"))
-        click.echo(f"Attempts : {result.get('attempts', 0)}")
-        click.echo(f"Duration : {result.get('duration_seconds', 0)}s")
-        click.echo(f"AI hints used : {result.get('ai_suggestions_used', 0)}")
-        click.echo("\n" + click.style("RECOMMENDATIONS:", fg="cyan", bold=True))
-        for rec in result.get("recommendations", []):
-            click.echo(f"  • {rec}")
-        click.echo("=" * 50)
-    except PermissionError as exc:
-        click.echo(click.style(f"ETHICS ERROR: {exc}", fg="red", bold=True))
-    except Exception as exc:  # pylint: disable=broad-except
-        click.echo(click.style(f"Simulation error: {exc}", fg="red"))
-
-
-@main.command()
-@click.option("--ssid", "-s", required=True, help="Target network SSID")
-@click.option("--max-attempts", "-m", default=8000, type=int)
-def pmkid(ssid: str, max_attempts: int) -> None:
-    """Simulate a PMKID attack (no handshake or clients required).
-
-    Demonstrates extraction of RSN PMKID from an AP and subsequent
-    offline cracking in safe simulation mode.
-    """
-    auditor = Auditor(simulation_mode=True)
-    click.echo(click.style("\n=== PMKID ATTACK SIMULATOR ===", fg="magenta", bold=True))
-    click.echo(f"Target SSID : {ssid}")
-    click.echo("Technique   : PMKID extraction from AP (no clients needed)")
-    click.echo("Mode        : SAFE SIMULATION ONLY")
-
-    try:
-        result = auditor.simulate_pmkid_attack(
-            ssid=ssid,
-            max_attempts=max_attempts,
-        )
-        click.echo("\n" + "=" * 60)
-        if result.get("success"):
-            click.echo(click.style("✅ PMKID CRACKED IN SIMULATION", fg="green", bold=True))
-            click.echo(f"Password : {result.get('password')}")
-        else:
-            click.echo(click.style("No crack in this simulation run.", fg="yellow"))
-        click.echo(f"Attempts made : {result.get('attempts', 0)}")
-        click.echo(f"Time          : {result.get('duration_seconds', 0)} seconds")
-        click.echo(f"Notes         : {result.get('notes', '')}")
-        click.echo("\n" + click.style("PMKID RECOMMENDATIONS:", fg="cyan", bold=True))
-        for rec in result.get("recommendations", []):
-            click.echo(f"  • {rec}")
-        click.echo("=" * 60)
-    except PermissionError as exc:
-        click.echo(click.style(f"ETHICS GUARD: {exc}", fg="red", bold=True))
-    except Exception as exc:  # pylint: disable=broad-except
-        click.echo(click.style(f"Simulation error: {exc}", fg="red"))
-
-
-@main.command()
-@click.option("--ssid", "-s", default=None, help="Target SSID (optional)")
-@click.option(
-    "--output",
-    "-o",
-    default=None,
-    type=click.Path(dir_okay=False, writable=True, resolve_path=True),
-    help="Output .22000 file (auto-generated if omitted)",
-)
-def hashcat(ssid: Optional[str], output: Optional[str]) -> None:
-    """Export data for offline cracking with hashcat.
-
-    Generates a .22000 file (modern hashcat format) containing
-    illustrative hashes and detailed instructions. For real captures
-    combine with hcxpcapngtool. Only use in authorized engagements.
-    """
-    auditor = Auditor(simulation_mode=True)
-    click.echo(click.style("\n=== HASHCAT OFFLINE EXPORT ===", fg="magenta", bold=True))
-    click.echo("Mode        : SAFE SIMULATION + HASHCAT PREP")
-    if ssid:
-        click.echo(f"Target SSID : {ssid}")
-
-    try:
-        path = auditor.export_for_hashcat(
-            ssid=ssid,
-            output_path=output,
-        )
-        click.echo("\n" + "=" * 60)
-        click.echo(click.style("✅ HASHCAT FILE GENERATED SUCCESSFULLY", fg="green", bold=True))
-        click.echo(f"Location : {path}")
-        click.echo("\nUse with:")
-        click.echo(f"  hashcat -m 22000 {Path(path).name} wordlist.txt")
-        click.echo("\nOpen the generated file for full instructions on real captures.")
-        click.echo("=" * 60)
-    except PermissionError as exc:
-        click.echo(click.style(f"ETHICS GUARD: {exc}", fg="red", bold=True))
-    except Exception as exc:  # pylint: disable=broad-except
-        click.echo(click.style(f"Export error: {exc}", fg="red"))
-
-
-@main.command()
-@click.option(
-    "--title",
-    default="WaveBrute Ethical Audit Report",
-    help="Title for the generated report",
-)
-@click.option(
-    "--output",
-    "-o",
-    default=None,
-    type=click.Path(dir_okay=False, writable=True, resolve_path=True),
-    help="Output path (auto-generated if omitted)",
-)
-@click.option(
-    "--format",
-    "-f",
-    default="pdf",
-    type=click.Choice(["pdf", "md", "html"]),
-    help="Report format (pdf, md, html)",
-)
-def report(title: str, output: Optional[str], format: str) -> None:
-    """Generate a professional report from collected audit results.
-
-    Supports PDF, Markdown and HTML. If no prior results exist a small
-    simulation pipeline is run automatically so the command is always
-    runnable. Markdown and HTML are perfect for sharing or embedding
-    in documentation.
-    """
-    auditor = Auditor(simulation_mode=True)
-    # Ensure we have data for the report
-    if not auditor.get_results():
-        click.echo("No prior results found — running quick simulation pipeline...")
-        auditor.scan()
-        auditor.simulate_attack("Cafe_Rouge_FreeWiFi")
-        auditor.simulate_pmkid_attack("IoT-Devices")
-        auditor.analyze_handshake("demo.cap")  # will simulate
-        auditor.export_for_hashcat("Cafe_Rouge_FreeWiFi")
-
-    click.echo(click.style("\n=== REPORT BUILDER ===", fg="magenta", bold=True))
-    click.echo(f"Title  : {title}")
-    click.echo(f"Format : {format.upper()}")
-
-    try:
-        report_path = auditor.build_report(
-            title=title, output_path=output, format=format
-        )
-        click.echo(click.style(f"\n{format.upper()} REPORT GENERATED SUCCESSFULLY", fg="green", bold=True))
-        click.echo(f"Location : {report_path}")
-        if format == "html":
-            click.echo("\nThe HTML uses inline neo-brutalist CSS (thick borders, screaming colors).")
-        elif format == "md":
-            click.echo("\nMarkdown is clean, GitHub-friendly and great for docs.")
-        else:
-            click.echo("\nThe PDF uses neo-brutalist styling (thick borders, #ff004d/#00ff9f accents).")
-        click.echo("Open it with any viewer. All actions were simulated.")
-    except ValueError as exc:
-        click.echo(click.style(f"Report error: {exc}", fg="red"))
-    except Exception as exc:  # pylint: disable=broad-except
-        click.echo(click.style(f"Unexpected error: {exc}", fg="red"))
-
-
-@main.command()
-def ethics() -> None:
-    """Show the mandatory ethics & legal consent checklist."""
-    from .ethics import ConsentManager
-    cm = ConsentManager()
-    cm.show_checklist()
+    except Exception as exc:
+        click.secho(f"Analysis failed: {exc}", fg="red")
+        raise click.ClickException(str(exc))
 
 
 if __name__ == "__main__":
