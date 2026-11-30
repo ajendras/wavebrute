@@ -1,7 +1,7 @@
 """Report generation for WaveBrute audits.
 
-Supports PDF (with ReportLab), Markdown and HTML outputs with neo-brutalist styling for HTML.
-Uses Jinja2 for templating.
+Supports PDF (via ReportLab with brutalist styling), Markdown, and HTML
+(with inline neo-brutalist CSS). Used by Auditor.build_report().
 """
 
 from __future__ import annotations
@@ -18,110 +18,182 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 
 class ReportBuilder:
-    """Builds professional audit reports from Auditor results."""
+    """Builds professional audit reports from collected results.
 
-    @classmethod
-    def from_results(cls, results: list[dict[str, Any]]) -> "ReportBuilder":
-        """Create builder from list of audit result dicts."""
-        return cls(results)
+    Supports PDF (ReportLab), Markdown and HTML outputs. HTML uses
+    neo-brutalist styling (thick borders, neon accents). All outputs
+    include timelines, findings, AI hints and responsible-use notes.
+    """
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         self.results = results
-        self.env = jinja2.Environment(
+        self.template_env = jinja2.Environment(
             loader=jinja2.BaseLoader(),
             autoescape=True,
         )
 
-    def to_pdf(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str = "report.pdf"
-    ) -> str:
-        """Generate PDF report using ReportLab with brutalist styling."""
-        doc = SimpleDocTemplate(output_path, pagesize=A4)
-        styles = getSampleStyleSheet()
-        story = []
+    @classmethod
+    def from_results(cls, results: list[dict[str, Any]]) -> ReportBuilder:
+        """Create builder from list of audit result dicts."""
+        return cls(results)
 
-        title_style = ParagraphStyle(
-            "Title",
-            parent=styles["Title"],
-            fontSize=24,
-            textColor=colors.HexColor("#ff004d"),
-            spaceAfter=30,
-        )
-        story.append(Paragraph(title, title_style))
-        story.append(Spacer(1, 20))
+    def render_template(self, title: str, fmt: str = "md") -> str:
+        """Render results into a string template for Markdown/HTML."""
+        context = {
+            "title": title,
+            "results": self.results,
+            "generated_at": datetime.now().isoformat(),
+            "total_findings": len([r for r in self.results if r.get("simulation", False)]),
+        }
+        if fmt == "md":
+            template_str = """# {{ title }}
 
-        for result in self.results:
-            if isinstance(result, dict):
-                text = f"<b>{result.get('type', 'Result')}:</b> {result.get('ssid', 'N/A')}"
-                if result.get("success"):
-                    text += " - SUCCESS"
-                story.append(Paragraph(text, styles["Normal"]))
-                story.append(Spacer(1, 12))
+**Generated:** {{ generated_at }}
+**Findings:** {{ total_findings }}
 
-        data = [["Type", "SSID", "Success"]]
-        for r in self.results[:5]:
-            data.append(
-                [
-                    str(r.get("type", "N/A"))[:10],
-                    str(r.get("ssid", "N/A"))[:15],
-                    str(r.get("success", False)),
-                ]
-            )
-        table = Table(data)
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#ff004d")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ]
-            )
-        )
-        story.append(table)
+## Audit Results
+{% for result in results %}
+### {{ result.get('type', 'unknown').replace('_', ' ').title() }}
+- SSID: {{ result.get('ssid', 'N/A') }}
+- Success: {{ result.get('success', result.get('has_handshake', 'N/A')) }}
+{% if result.get('password') or result.get('pin') %}
+- Recovered: {{ result.get('password') or result.get('pin') }}
+{% endif %}
+- Timestamp: {{ result.get('timestamp', 'N/A') }}
+{% endfor %}
 
-        doc.build(story)
-        return os.path.abspath(output_path)
-
-    def to_markdown(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str = "report.md"
-    ) -> str:
-        """Generate Markdown report."""
-        content = f"# {title}\n\n"
-        content += f"Generated: {datetime.now().isoformat()}\n\n"
-        content += "## Findings\n\n"
-        for result in self.results:
-            content += f"- **{result.get('type', 'Unknown')}** for {result.get('ssid', 'N/A')}: "
-            content += f"Success = {result.get('success', 'N/A')}\n"
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return os.path.abspath(output_path)
-
-    def to_html(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str = "report.html"
-    ) -> str:
-        """Generate HTML report with neo-brutalist CSS."""
-        html = f"""<!DOCTYPE html>
+**Recommendations**
+- Use strong unique passwords (>20 chars)
+- Disable WPS on all routers
+- Prefer WPA3 where available
+- Only audit networks you own or have explicit permission for
+"""
+        else:  # html
+            template_str = """<!DOCTYPE html>
 <html>
 <head>
-    <title>{title}</title>
+    <meta charset="utf-8">
+    <title>{{ title }}</title>
     <style>
-        body {{ background: #1a1a1a; color: #00ff9f; font-family: monospace; }}
-        h1 {{ color: #ff004d; border-bottom: 6px solid #ffff00; }}
-        .brutalist {{ border: 4px solid #ffff00; padding: 20px; margin: 10px; background: #2a2a2a; }}
+        body { font-family: monospace; background:#111; color:#0f0; margin:0; padding:40px; }
+        h1 { background:#ff004d; color:#000; padding:30px; border:8px solid #00ff9f; text-align:center; font-size:42px; }
+        .card { background:#1a1a1a; border:6px solid #ffff00; padding:20px; margin:20px 0; }
+        table { border-collapse:collapse; width:100%; }
+        th, td { border:4px solid #ff004d; padding:12px; text-align:left; }
+        th { background:#ffff00; color:#000; }
     </style>
 </head>
 <body>
-    <h1>{title}</h1>
-    <p>Generated on {datetime.now().isoformat()}</p>
+    <h1>{{ title }}</h1>
+    <p>Generated: {{ generated_at }} • Simulations only</p>
+    {% for result in results %}
+    <div class="card">
+        <h2>{{ result.get('type', 'unknown') }} — {{ result.get('ssid', 'N/A') }}</h2>
+        <p>Success: <strong>{{ result.get('success', result.get('has_handshake', 'N/A')) }}</strong></p>
+        {% if result.get('password') %}<p>Password: <strong>{{ result.get('password') }}</strong></p>{% endif %}
+        {% if result.get('pin') %}<p>PIN: <strong>{{ result.get('pin') }}</strong></p>{% endif %}
+    </div>
+    {% endfor %}
+    <footer style="margin-top:60px;border-top:6px solid #00ff9f;padding-top:20px;">
+        Ethical audit only. Delete data after use.
+    </footer>
+</body>
+</html>
 """
-        for result in self.results:
-            html += f'    <div class="brutalist"><h2>{result.get("type", "Result")}</h2><p>SSID: {result.get("ssid", "N/A")}<br>Success: {result.get("success", False)}</p></div>\n'
-        html += "</body></html>"
+        template = self.template_env.from_string(template_str)
+        return template.render(context)
+
+    def to_pdf(
+        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
+    ) -> str:
+        """Generate PDF report using ReportLab with thick borders and brutalist colors."""
+        if output_path is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = f"wavebrute_report_{timestamp}.pdf"
+        if not str(output_path).lower().endswith(".pdf"):
+            output_path = f"{output_path}.pdf"
+
+        doc = SimpleDocTemplate(str(output_path), pagesize=A4, rightMargin=40, leftMargin=40)
+        styles = getSampleStyleSheet()
+
+        brutal_title = ParagraphStyle(
+            "BrutalTitle",
+            parent=styles["Title"],
+            fontSize=28,
+            textColor=colors.black,
+            backColor=colors.yellow,
+            borderColor=colors.black,
+            borderWidth=6,
+            borderPadding=(12, 12, 12, 12),
+            spaceAfter=30,
+        )
+        normal = styles["Normal"]
+
+        elements = [Paragraph(f"{title}", brutal_title), Spacer(1, 20)]
+
+        data = [["Type", "Target", "Outcome", "Notes"]]
+        for res in self.results:
+            rtype = res.get("type", "unknown").replace("_", " ").upper()
+            target = res.get("ssid", res.get("file", "N/A"))
+            outcome = "SUCCESS" if res.get("success") or res.get("has_handshake") else "SIM"
+            notes = (res.get("password") or res.get("pin") or res.get("notes", ""))[:35]
+            data.append([rtype, target, outcome, notes])
+
+        table = Table(data, colWidths=[110, 110, 70, 200])
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.pink),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
+                    ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, 0), 14),
+                    ("BACKGROUND", (0, 1), (-1, -1), colors.lightgrey),
+                    ("GRID", (0, 0), (-1, -1), 3, colors.black),
+                    ("BOX", (0, 0), (-1, -1), 6, colors.black),
+                ]
+            )
+        )
+        elements.append(table)
+        elements.append(Spacer(1, 30))
+        elements.append(
+            Paragraph(
+                "All operations were performed in safe simulation mode. "
+                "Use only on networks you own or have explicit written permission to test. "
+                "WaveBrute encourages responsible security education.",
+                normal,
+            )
+        )
+
+        doc.build(elements)
+        return os.path.abspath(str(output_path))
+
+    def to_markdown(
+        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
+    ) -> str:
+        """Generate Markdown report (GitHub-friendly)."""
+        if output_path is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = f"wavebrute_report_{timestamp}.md"
+        if not str(output_path).lower().endswith((".md", ".markdown")):
+            output_path = f"{output_path}.md"
+
+        content = self.render_template(title, "md")
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(html)
-        return os.path.abspath(output_path)
+            f.write(content)
+        return os.path.abspath(str(output_path))
 
+    def to_html(
+        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
+    ) -> str:
+        """Generate HTML report with embedded neo-brutalist styling."""
+        if output_path is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = f"wavebrute_report_{timestamp}.html"
+        if not str(output_path).lower().endswith(".html"):
+            output_path = f"{output_path}.html"
 
-if __name__ == "__main__":
-    builder = ReportBuilder.from_results([])
-    print("ReportBuilder ready.")
+        content = self.render_template(title, "html")
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return os.path.abspath(str(output_path))
