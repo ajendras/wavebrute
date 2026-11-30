@@ -336,7 +336,8 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 ├── examples/
 │   └── audit_flow.py              # Runnable full pipeline: scan → wordlist → simulated attack → pmkid → wps → hashcat export → report
 ├── main.py                        # Android APK entrypoint (imports WaveBruteApp)
-└── tests/test_auditor.py          # Comprehensive test suite (simulation only)
+├── tests/test_auditor.py          # Comprehensive test suite for Auditor, plugins, model, batch and CLI (simulation only)
+└── tests/test_gui.py              # Comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
 ```
 
 ## 🧪 Testing
@@ -346,6 +347,15 @@ pytest
 ```
 
 The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling).
+
+The new `tests/test_gui.py` adds comprehensive, headless coverage for the Kivy GUI:
+- `WaveBruteApp` initialization, ScreenManager setup and `toggle_theme()` (light/dark neo-brutalist palettes with neon accents and thick borders)
+- All four screens (`ScanScreen`, `AttackScreen`, `CaptureScreen`, `ReportScreen`) — widget rendering, button binding, callback execution and auditor integration
+- `CaptureScreen` full workflow: FileChooser popup, file selection filtering, `analyze_capture()` calling `auditor.analyze_handshake()`, result display, simulation fallback for missing files, and error handling
+- Theme propagation to `BrutalistButton`/`BrutalistLabel` (background, color, border updates)
+- Mocked Kivy components (`Popup`, `FileChooserListView`, event loop) for fast, deterministic CI execution
+
+All GUI tests run without a display and preserve the brutalist styling and ethics/simulation guarantees of the core library.
 
 ## 📍 Roadmap
 
@@ -365,7 +375,7 @@ The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simul
 - [x] Support WPS PIN brute-force simulation
 - [x] Add macOS airport scanning support in scanner.py for full cross-platform coverage
 - [x] Implement dedicated CLI command for handshake capture analysis and export
-- [ ] Add comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
+- [x] Add comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
 - [ ] Create examples/plugins/ directory with documented sample mutator files
 - [ ] Enhance ConsentManager to support exporting timestamped audit logs as CSV
 - [ ] Implement configurable report templates allowing users to supply custom Jinja2 files

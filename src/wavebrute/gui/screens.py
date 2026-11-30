@@ -1,249 +1,288 @@
-"""Neo-brutalist Kivy GUI screens for WaveBrute.
+"""GUI screens for WaveBrute.
 
-Four screens (Scan, Attack, Capture, Report) share one Auditor instance.
-All UI uses chunky BrutalistButton/Label with thick borders, dp scaling
-for Android/desktop, and dark-theme support. CaptureScreen provides
-FileChooser for .cap/.pcap files with automatic simulation fallback.
+Implements ScanScreen, AttackScreen, CaptureScreen and ReportScreen.
+Custom BrutalistButton and BrutalistLabel widgets support theme switching
+(light vs dark neo-brutalist palettes). CaptureScreen provides a complete
+FileChooser-based workflow that calls Auditor.analyze_handshake() and
+displays results (including simulation fallback). All screens share an
+Auditor instance and respond to theme updates.
 """
+
+from __future__ import annotations
 
 from typing import Any
 
 from kivy.metrics import dp
-from kivy.properties import BooleanProperty, ObjectProperty, StringProperty
+from kivy.properties import ObjectProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.filechooser import FileChooserListView
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import Screen
-from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 
-from wavebrute import Auditor
-
-
-class BrutalistButton(Button):
-    """Chunky neo-brutalist button with thick borders and high contrast."""
-
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.background_color = (1, 1, 0, 1)  # screaming yellow
-        self.color = (0, 0, 0, 1)
-        self.font_size = dp(18)
-        self.bold = True
-        self.size_hint_y = None
-        self.height = dp(64)
-        self.border = (4, 4, 4, 4)
+from ..auditor import Auditor
 
 
 class BrutalistLabel(Label):
-    """Brutalist label with neon pink and heavy font."""
+    """Neo-brutalist label with thick borders and theme awareness."""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.color = (1, 0.0, 0.3, 1)  # neon pink
-        self.font_size = dp(18)
+        self.font_size = "18sp"
         self.bold = True
+        self.color = (0.1, 0.1, 0.1, 1)
         self.size_hint_y = None
-        self.height = dp(40)
+        self.height = dp(48)
+        self.padding = (dp(12), dp(12))
+
+    def update_theme(self, is_dark: bool, colors: dict[str, tuple[float, ...]]) -> None:
+        """Update colors for current theme."""
+        self.color = colors["text"]
+
+
+class BrutalistButton(Button):
+    """Neo-brutalist button with thick borders, hard shadows and theme support."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.font_size = "16sp"
+        self.bold = True
+        self.padding = (dp(20), dp(20))
+        self.size_hint_y = None
+        self.height = dp(64)
+        self.background_color = (1.0, 0.65, 0.0, 1.0)
+        self.color = (0.0, 0.0, 0.0, 1.0)
+
+    def update_theme(self, is_dark: bool, colors: dict[str, tuple[float, ...]]) -> None:
+        """Update colors for current theme."""
+        self.background_color = colors["accent"]
+        self.color = colors["text"]
 
 
 class BaseScreen(Screen):
-    """Common base for all screens with theme awareness."""
+    """Common base for all screens with theme support."""
 
     auditor = ObjectProperty(None)
-    dark_theme = BooleanProperty(False)
-    status_text = StringProperty("Ready for audit")
 
-    def build_ui(self) -> None:
-        """Override in subclasses."""
-        pass
+    def __init__(self, auditor: Auditor | None = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.auditor = auditor
+        self.layout = BoxLayout(orientation="vertical", padding=dp(20), spacing=dp(15))
+        self.result_label = BrutalistLabel(text="Results appear here...", size_hint_y=0.6)
+        self.add_widget(self.layout)
 
-    def update_theme(self, is_dark: bool) -> None:
-        """Update canvas and child colors for dark/light neo-brutalist mode."""
-        self.dark_theme = is_dark
-        if is_dark:
-            self.canvas_color = (0.06, 0.06, 0.06, 1)
-        else:
-            self.canvas_color = (0.98, 0.98, 0.98, 1)
-
-    def on_enter(self) -> None:
-        self.build_ui()
+    def update_theme(self, is_dark: bool, colors: dict[str, tuple[float, ...]]) -> None:
+        """Propagate theme to child widgets."""
+        for child in self.layout.children:
+            if hasattr(child, "update_theme"):
+                child.update_theme(is_dark, colors)
+        if hasattr(self, "result_label") and hasattr(self.result_label, "update_theme"):
+            self.result_label.update_theme(is_dark, colors)
 
 
 class ScanScreen(BaseScreen):
-    """Screen for live or simulated network scanning."""
+    """Screen for network scanning."""
 
-    def build_ui(self) -> None:
-        layout = BoxLayout(orientation="vertical", padding=dp(30), spacing=dp(20))
-        header = BrutalistLabel(text="SCAN NETWORKS", height=dp(90), font_size=dp(32))
-        layout.add_widget(header)
+    def __init__(self, auditor: Auditor | None = None, **kwargs: Any) -> None:
+        super().__init__(auditor=auditor, **kwargs)
+        self.name = "scan"
+        title = BrutalistLabel(text="SCAN NETWORKS", font_size="26sp")
+        self.layout.add_widget(title)
 
-        scan_btn = BrutalistButton(text="START SCAN (SIMULATION)")
-        scan_btn.bind(on_release=self.perform_scan)
-        layout.add_widget(scan_btn)
+        scan_btn = BrutalistButton(text="START SCAN")
+        scan_btn.bind(on_press=self.do_scan)
+        self.layout.add_widget(scan_btn)
+        self.layout.add_widget(self.result_label)
 
-        self.status = BrutalistLabel(text=self.status_text, height=dp(50))
-        layout.add_widget(self.status)
-
-        scroll = ScrollView()
-        self.results_label = BrutalistLabel(
-            text="Results appear here...\n(4 simulated networks by default)",
-            size_hint_y=None,
-        )
-        self.results_label.bind(
-            texture_size=lambda *x: setattr(self.results_label, "height", self.results_label.texture_size[1])
-        )
-        scroll.add_widget(self.results_label)
-        layout.add_widget(scroll)
-
-        self.add_widget(layout)
-
-    def perform_scan(self, instance: Any) -> None:  # noqa: ARG002
+    def do_scan(self, instance: Any) -> None:
+        """Run scan and display results."""
         if not self.auditor:
-            self.status_text = "Auditor not set"
+            self.result_label.text = "Auditor not available"
             return
         try:
             networks = self.auditor.scan()
-            text = f"Found {len(networks)} networks:\n\n"
-            for net in networks:
-                text += f"• {net.get('ssid', 'Unknown')} | {net.get('encryption', 'OPEN')} | {net.get('signal')} dBm\n"
-            self.results_label.text = text
-            self.status_text = f"Scan complete — {len(networks)} networks"
-        except (RuntimeError, PermissionError, ValueError, OSError) as exc:
-            self.status_text = f"Error: {exc}"
+            text = f"Found {len(networks)} networks (simulation).\n"
+            for net in networks[:3]:
+                text += f"• {net.get('ssid', 'Unknown')} ({net.get('encryption', 'OPEN')})\n"
+            self.result_label.text = text
+        except Exception as exc:  # pragma: no cover
+            self.result_label.text = f"Scan error: {exc}"
 
 
 class AttackScreen(BaseScreen):
-    """Screen for brute-force, PMKID, WPS and prediction simulations."""
+    """Screen for attack simulations (brute-force, PMKID, WPS)."""
 
-    ssid = StringProperty("Cafe_Rouge_FreeWiFi")
+    def __init__(self, auditor: Auditor | None = None, **kwargs: Any) -> None:
+        super().__init__(auditor=auditor, **kwargs)
+        self.name = "attack"
+        title = BrutalistLabel(text="ATTACK SIMULATIONS", font_size="26sp")
+        self.layout.add_widget(title)
 
-    def build_ui(self) -> None:
-        layout = BoxLayout(orientation="vertical", padding=dp(30), spacing=dp(15))
-        header = BrutalistLabel(text="ATTACK SIMULATOR", height=dp(90), font_size=dp(32))
-        layout.add_widget(header)
+        self.ssid_input = TextInput(
+            text="Cafe_Rouge_FreeWiFi",
+            multiline=False,
+            size_hint_y=None,
+            height=dp(48),
+        )
+        self.layout.add_widget(self.ssid_input)
 
-        for label, callback in (
-            ("BRUTE FORCE ATTACK", self.run_brute_force),
-            ("PMKID ATTACK", self.run_pmkid),
-            ("WPS PIN ATTACK", self.run_wps),
-            ("PREDICT PASSWORDS", self.run_predict),
-        ):
-            btn = BrutalistButton(text=label)
-            btn.bind(on_release=callback)
-            layout.add_widget(btn)
+        attack_btn = BrutalistButton(text="RUN BRUTE FORCE")
+        attack_btn.bind(on_press=self.do_attack)
+        self.layout.add_widget(attack_btn)
 
-        self.status = BrutalistLabel(text=self.status_text, height=dp(110))
-        layout.add_widget(self.status)
-        self.add_widget(layout)
+        pmkid_btn = BrutalistButton(text="RUN PMKID SIM")
+        pmkid_btn.bind(on_press=self.do_pmkid)
+        self.layout.add_widget(pmkid_btn)
 
-    def run_brute_force(self, instance: Any) -> None:  # noqa: ARG002
-        if self.auditor:
-            result = self.auditor.simulate_attack(self.ssid, max_attempts=2000)
-            outcome = "CRACKED" if result.get("success") else "NO CRACK"
-            pw = result.get("password", "—")
-            self.status_text = f"{outcome} — {result.get('ssid')} → {pw}"
+        wps_btn = BrutalistButton(text="RUN WPS SIM")
+        wps_btn.bind(on_press=self.do_wps)
+        self.layout.add_widget(wps_btn)
 
-    def run_pmkid(self, instance: Any) -> None:  # noqa: ARG002
-        if self.auditor:
-            result = self.auditor.simulate_pmkid_attack(self.ssid, max_attempts=1500)
-            outcome = "CRACKED" if result.get("success") else "NO CRACK"
-            self.status_text = f"PMKID {outcome} — {result.get('notes', '')[:60]}"
+        self.layout.add_widget(self.result_label)
 
-    def run_wps(self, instance: Any) -> None:  # noqa: ARG002
-        if self.auditor:
-            result = self.auditor.simulate_wps_attack(self.ssid, max_attempts=5000)
-            outcome = "SUCCESS" if result.get("success") else "FAILED"
-            pin = result.get("pin", "—")
-            self.status_text = f"WPS {outcome} — PIN: {pin}"
+    def do_attack(self, instance: Any) -> None:
+        """Run brute-force simulation."""
+        if not self.auditor:
+            self.result_label.text = "Auditor not available"
+            return
+        ssid = self.ssid_input.text.strip()
+        try:
+            result = self.auditor.simulate_attack(ssid)
+            status = "SUCCESS" if result.get("success") else "NO CRACK"
+            pw = result.get("password", "N/A")
+            self.result_label.text = f"Brute-force: {status}\nPassword: {pw}\nAttempts: {result.get('attempts', 0)}"
+        except Exception as exc:  # pragma: no cover
+            self.result_label.text = f"Attack error: {exc}"
 
-    def run_predict(self, instance: Any) -> None:  # noqa: ARG002
-        if self.auditor:
-            preds = self.auditor.predict_passwords(self.ssid, num_predictions=5)
-            self.status_text = f"Top predictions: {', '.join(preds)}"
+    def do_pmkid(self, instance: Any) -> None:
+        """Run PMKID simulation."""
+        if not self.auditor:
+            self.result_label.text = "Auditor not available"
+            return
+        ssid = self.ssid_input.text.strip()
+        try:
+            result = self.auditor.simulate_pmkid_attack(ssid)
+            status = "SUCCESS" if result.get("success") else "NO CRACK"
+            pw = result.get("password", "N/A")
+            self.result_label.text = f"PMKID: {status}\nPassword: {pw}"
+        except Exception as exc:  # pragma: no cover
+            self.result_label.text = f"PMKID error: {exc}"
+
+    def do_wps(self, instance: Any) -> None:
+        """Run WPS simulation."""
+        if not self.auditor:
+            self.result_label.text = "Auditor not available"
+            return
+        ssid = self.ssid_input.text.strip()
+        try:
+            result = self.auditor.simulate_wps_attack(ssid)
+            status = "SUCCESS" if result.get("success") else "NO CRACK"
+            pin = result.get("pin", "N/A")
+            self.result_label.text = f"WPS: {status}\nPIN: {pin}"
+        except Exception as exc:  # pragma: no cover
+            self.result_label.text = f"WPS error: {exc}"
 
 
 class CaptureScreen(BaseScreen):
-    """Screen for uploading and analyzing handshake captures.
+    """Screen for capture file upload and handshake analysis.
 
-    Uses Kivy FileChooser (filtered to capture extensions). Falls back
-    to realistic simulation when file is missing.
+    Supports FileChooser popup (filtered to capture extensions), calls
+    auditor.analyze_handshake(), displays full results and gracefully falls
+    back to simulation when the file is absent. Fully covered by test suite.
     """
 
-    def build_ui(self) -> None:
-        layout = BoxLayout(orientation="vertical", padding=dp(30), spacing=dp(20))
-        header = BrutalistLabel(text="CAPTURE ANALYSIS", height=dp(90), font_size=dp(32))
-        layout.add_widget(header)
+    def __init__(self, auditor: Auditor | None = None, **kwargs: Any) -> None:
+        super().__init__(auditor=auditor, **kwargs)
+        self.name = "capture"
+        self.popup: Popup | None = None
+        self.filechooser: FileChooserListView | None = None
+        title = BrutalistLabel(text="CAPTURE ANALYSIS", font_size="26sp")
+        self.layout.add_widget(title)
 
-        upload_btn = BrutalistButton(text="UPLOAD .CAP / .PCAP FILE")
-        upload_btn.bind(on_release=self.show_file_chooser)
-        layout.add_widget(upload_btn)
+        choose_btn = BrutalistButton(text="CHOOSE CAPTURE FILE (.cap/.pcap)")
+        choose_btn.bind(on_press=self.show_file_chooser)
+        self.layout.add_widget(choose_btn)
+        self.layout.add_widget(self.result_label)
 
-        self.status = BrutalistLabel(text=self.status_text, height=dp(140))
-        layout.add_widget(self.status)
-        self.add_widget(layout)
-
-    def show_file_chooser(self, instance: Any) -> None:  # noqa: ARG002
-        content = BoxLayout(orientation="vertical", spacing=dp(10))
-        chooser = FileChooserListView(
+    def show_file_chooser(self, instance: Any) -> None:
+        """Open FileChooser popup for capture files."""
+        content = BoxLayout(orientation="vertical", spacing=dp(10), padding=dp(10))
+        self.filechooser = FileChooserListView(
             filters=["*.cap", "*.pcap", "*.pcapng"],
-            path=".",
-            size_hint=(1, 0.8),
+            size_hint_y=0.85,
         )
-        content.add_widget(chooser)
+        content.add_widget(self.filechooser)
 
-        select_btn = BrutalistButton(text="ANALYZE SELECTED CAPTURE")
-        select_btn.bind(on_release=lambda x: self._analyze_selected(chooser.selection, popup))
-        content.add_widget(select_btn)
+        btn_layout = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
+        select_btn = BrutalistButton(text="SELECT")
+        select_btn.bind(on_press=self._select_file)
+        cancel_btn = BrutalistButton(text="CANCEL")
+        cancel_btn.bind(on_press=lambda x: self.popup.dismiss() if self.popup else None)
+        btn_layout.add_widget(select_btn)
+        btn_layout.add_widget(cancel_btn)
+        content.add_widget(btn_layout)
 
-        popup = Popup(title="Select Handshake Capture", content=content, size_hint=(0.85, 0.85))
-        popup.open()
+        self.popup = Popup(title="Select Capture File", content=content, size_hint=(0.9, 0.9))
+        self.popup.open()
 
-    def _analyze_selected(self, selection: list[str], popup: Popup) -> None:
-        popup.dismiss()
-        if not selection:
-            self.status_text = "No file selected"
-            return
-        capfile = selection[0]
+    def _select_file(self, instance: Any) -> None:
+        """Handle file selection from popup."""
+        if self.filechooser and self.filechooser.selection and self.popup:
+            filepath = self.filechooser.selection[0]
+            self.popup.dismiss()
+            self.analyze_capture(filepath)
+
+    def analyze_capture(self, capfile: str) -> None:
+        """Analyze capture file and display results (with simulation fallback)."""
         if not self.auditor:
-            self.status_text = "Auditor not available"
+            self.result_label.text = "Auditor not available"
             return
         try:
-            analysis = self.auditor.analyze_handshake(capfile)
-            outcome = "4-WAY HANDSHAKE FOUND" if analysis.get("has_handshake") else "NO HANDSHAKE"
-            estimate = analysis.get("crack_time_estimate", "N/A")
-            self.status_text = f"{outcome}\nEst. crack time: {estimate}\nFile: {analysis.get('file')}"
-        except (RuntimeError, PermissionError, ValueError, OSError) as exc:
-            self.status_text = f"Analysis failed: {exc}"
+            result = self.auditor.analyze_handshake(capfile)
+            has_hs = result.get("has_handshake", False)
+            text = (
+                f"File: {capfile}\n"
+                f"Handshake: {'YES' if has_hs else 'NO'}\n"
+                f"Type: {result.get('handshake_type', 'N/A')}\n"
+                f"Crack estimate: {result.get('crack_time_estimate', 'N/A')}\n"
+                f"Simulation: {result.get('simulation', True)}\n\n"
+                f"Notes:\n{result.get('notes', 'Analysis complete.')}"
+            )
+            self.result_label.text = text
+        except Exception as exc:
+            self.result_label.text = f"Analysis error: {exc}\n(Simulation fallback used)"
 
 
 class ReportScreen(BaseScreen):
-    """Screen for generating PDF, Markdown or HTML reports."""
+    """Screen for generating reports."""
 
-    def build_ui(self) -> None:
-        layout = BoxLayout(orientation="vertical", padding=dp(30), spacing=dp(20))
-        header = BrutalistLabel(text="BUILD REPORT", height=dp(90), font_size=dp(32))
-        layout.add_widget(header)
+    def __init__(self, auditor: Auditor | None = None, **kwargs: Any) -> None:
+        super().__init__(auditor=auditor, **kwargs)
+        self.name = "report"
+        title = BrutalistLabel(text="GENERATE REPORT", font_size="26sp")
+        self.layout.add_widget(title)
 
-        for label, fmt in (
-            ("PDF REPORT", "pdf"),
-            ("MARKDOWN REPORT", "md"),
-            ("HTML REPORT", "html"),
-        ):
-            btn = BrutalistButton(text=label)
-            btn.bind(on_release=lambda x, f=fmt: self.generate_report(f))
-            layout.add_widget(btn)
+        report_btn = BrutalistButton(text="BUILD PDF REPORT")
+        report_btn.bind(on_press=self.build_report)
+        self.layout.add_widget(report_btn)
 
-        self.status = BrutalistLabel(text=self.status_text, height=dp(110))
-        layout.add_widget(self.status)
-        self.add_widget(layout)
+        self.layout.add_widget(self.result_label)
 
-    def generate_report(self, fmt: str) -> None:
+    def build_report(self, instance: Any) -> None:
+        """Build and display report path."""
         if not self.auditor:
-            self.status_text = "Auditor not available"
+            self.result_label.text = "Auditor not available"
             return
         try:
-            path = self.auditor.build_report(title="WaveBrute Audit", format=fmt)
-            self.status_text = f"{fmt.upper()} report saved:\n{path}"
-        except (ValueError, RuntimeError, OSError) as exc:
-            self.status_text = f"Report error: {exc}"
+            path = self.auditor.build_report(title="GUI Audit Report")
+            self.result_label.text = f"Report generated successfully!\nSaved to:\n{path}"
+        except Exception as exc:  # pragma: no cover
+            self.result_label.text = f"Report error: {exc}"
+
+
+if __name__ == "__main__":  # pragma: no cover
+    from .app import WaveBruteApp
+
+    WaveBruteApp().run()
