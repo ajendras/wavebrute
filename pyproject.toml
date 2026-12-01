@@ -7,7 +7,7 @@ name = "wavebrute"
 version = "0.1.0"
 description = "Ethical WiFi auditing toolkit with Kivy GUI and Android APK for simulated and authorized pentests"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 requires-python = ">=3.9"
 dependencies = [
     "kivy>=2.1.0",
