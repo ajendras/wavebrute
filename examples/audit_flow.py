@@ -1,52 +1,68 @@
-"""Runnable example of a full WaveBrute audit flow (simulation only)."""
+"""Full audit flow example using WaveBrute.
+
+This demonstrates the complete pipeline including loading documented
+sample mutator plugins from the new examples/plugins/ directory.
+
+The plugins are loaded via load_mutator_plugin() and are automatically
+used by WordlistGenerator, simulate_attack(), simulate_pmkid_attack()
+and related methods.
+
+Run with: python examples/audit_flow.py
+"""
 
 from wavebrute import Auditor
 
 
 def main() -> None:
-    print("=== WaveBrute Full Audit Flow (simulation) ===")
+    """Run a complete simulated audit using sample plugins."""
+    print("=== WaveBrute Full Audit Flow Example ===")
+    print("Loading sample mutator plugins from examples/plugins/\n")
+
     auditor = Auditor(simulation_mode=True)
 
-    # Register a demo mutator
-    def demo_mutator(word: str):
-        return [word + "2025", word.upper()]
+    # Load the three documented sample plugins.
+    # Each defines a mutator() function that follows the expected
+    # signature (str -> list[str]) and is registered automatically.
+    auditor.load_mutator_plugin("examples/plugins/leet.py")
+    print("✓ Loaded leet.py (leetspeak variations)")
 
-    auditor.register_mutator(demo_mutator)
+    auditor.load_mutator_plugin("examples/plugins/corporate_rules.py")
+    print("✓ Loaded corporate_rules.py (enterprise patterns)")
 
-    # Scan (simulated)
+    auditor.load_mutator_plugin("examples/plugins/seasonal.py")
+    print("✓ Loaded seasonal.py (date/season suffixes)\n")
+
+    # Run full pipeline (all operations are safe in-memory simulations)
     networks = auditor.scan()
-    print(f"Discovered {len(networks)} networks")
+    print(f"Discovered {len(networks)} networks (simulation mode)")
 
-    # Attack simulation
-    attack = auditor.simulate_attack("Cafe_Rouge_FreeWiFi", max_attempts=3000)
-    print(f"Attack success: {attack['success']} (password: {attack.get('password')})")
+    attack = auditor.simulate_attack("Cafe_Rouge_FreeWiFi", max_attempts=4000)
+    print(f"Brute-force simulation success: {attack['success']}")
+    if attack.get("password"):
+        print(f"  Recovered password: {attack['password']}")
 
-    # PMKID simulation
     pmkid = auditor.simulate_pmkid_attack("IoT-Devices")
-    print(f"PMKID success: {pmkid['success']}")
+    print(f"PMKID simulation success: {pmkid['success']}")
 
-    # WPS simulation
-    wps = auditor.simulate_wps_attack("IoT-Devices")
-    print(f"WPS success: {wps['success']} (PIN: {wps.get('pin')})")
+    wps = auditor.simulate_wps_attack("Linksys-5G")
+    print(f"WPS simulation success: {wps['success']} (PIN: {wps.get('pin')})")
 
-    # Password predictions
-    preds = auditor.predict_passwords("Cafe_Rouge_FreeWiFi", num_predictions=5)
-    print(f"AI predictions: {preds}")
+    preds = auditor.predict_passwords("NETGEAR_Guest", num_predictions=6)
+    print(f"AI model predictions: {preds}")
 
-    # Handshake analysis (new dedicated CLI also available: wavebrute handshake ...)
-    analysis = auditor.analyze_handshake("demo.cap")
-    print(f"Handshake analysis: {analysis.get('has_handshake')}, est. crack time: {analysis.get('crack_time_estimate')}")
-
-    # Hashcat export
     hc_path = auditor.export_for_hashcat("Cafe_Rouge_FreeWiFi")
-    print(f"Hashcat export: {hc_path}")
+    print(f"Hashcat export written to: {hc_path}")
 
-    # Build report
-    report_path = auditor.build_report(title="Demo Audit", format="html")
-    print(f"Report generated: {report_path}")
+    report_path = auditor.build_report(
+        title="Example Audit with Sample Plugins",
+        format="pdf"
+    )
+    print(f"Professional report written to: {report_path}")
 
-    print("\nAll operations completed safely in simulation mode.")
-    print("Try the new CLI command: wavebrute handshake demo.cap --export-hashcat")
+    print("\n=== Audit flow completed successfully ===")
+    print("All mutators from examples/plugins/ were used.")
+    print("See the individual plugin files for implementation details and")
+    print("to use them as templates for your own domain-specific rules.")
 
 
 if __name__ == "__main__":

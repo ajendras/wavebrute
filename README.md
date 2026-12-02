@@ -63,6 +63,14 @@ Existing wireless testing tools are either ancient CLIs or shady mobile apps wit
 </tr>
 </table>
 
+**Sample plugins** are provided in `examples/plugins/` (fully documented, ready to load):
+
+- `leet.py` — common leetspeak substitutions (@, 3, !, $, etc.)
+- `corporate_rules.py` — enterprise patterns (dept codes, fiscal years, company suffixes)
+- `seasonal.py` — date, season and holiday variations
+
+These serve as templates and are automatically used by `WordlistGenerator`, `simulate_attack()`, `simulate_pmkid_attack()` and `predict_passwords()` once loaded.
+
 ## 📦 Installation
 
 **Requirements:** Python 3.9+, `kivy`, `scapy`, `reportlab`, `jinja2`, `click`. For live scanning a wireless interface is needed (simulation mode requires nothing). For Android builds, install Buildozer.
@@ -104,7 +112,7 @@ def company_specific_mutator(word: str):
     return [word + "2025", word.replace("a", "@"), word[::-1]]
 
 auditor.register_mutator(company_specific_mutator)
-# auditor.load_mutator_plugin("plugins/corporate_rules.py")
+auditor.load_mutator_plugin("examples/plugins/corporate_rules.py")
 
 # Full pipeline in one go
 networks = auditor.scan()
@@ -142,7 +150,7 @@ print(f"Report saved to: {report_path}")
 wavebrute scan --simulation
 
 # Generate a targeted wordlist (with optional custom mutator plugins)
-wavebrute wordlist "Cafe_Rouge_FreeWiFi" --size 2000 --output wordlist.txt --plugin plugins/leet.py
+wavebrute wordlist "Cafe_Rouge_FreeWiFi" --size 2000 --output wordlist.txt --plugin examples/plugins/leet.py
 
 # Run a safe brute-force simulation
 wavebrute attack --ssid "Linksys-5G" --max-attempts 8000
@@ -189,7 +197,7 @@ def my_mutator(word: str):
     return [word + "!", word.upper() + "2024", word[::-1]]
 
 auditor.register_mutator(my_mutator)
-# auditor.load_mutator_plugin("./plugins/company_patterns.py")
+auditor.load_mutator_plugin("examples/plugins/corporate_rules.py")
 
 networks = auditor.scan()
 wordlist = auditor.wordlist_generator.from_ssid("IoT-Devices", size=800)  # uses registered mutators + model
@@ -230,6 +238,9 @@ def department_mutator(word):
 
 auditor.register_mutator(department_mutator)
 
+# Load a documented sample plugin (uses the same loader)
+auditor.load_mutator_plugin("examples/plugins/leet.py")
+
 # Analyze a capture (falls back to realistic simulation if file is missing)
 analysis = auditor.analyze_handshake("handshake.cap")
 print(analysis["crack_time_estimate"])
@@ -266,7 +277,7 @@ print("Generated:", path)
 
 Launch with `python -m wavebrute.gui.app`. The app provides four screens (`ScanScreen`, `AttackScreen`, `CaptureScreen`, `ReportScreen`) that share a single `Auditor` instance. All buttons use the `BrutalistButton` and `BrutalistLabel` widgets with 4px thick borders and 6dp hard shadows. A persistent header contains a theme toggle button ("DARK"/"LIGHT") that switches between light and dark neo-brutalist modes while preserving brutalist contrast (neon pink `#ff004d`, lime `#00ff9f`, yellow borders on near-black background for dark mode). The **CaptureScreen** implements capture file upload via a FileChooser popup (filtered to .cap/.pcap/.pcapng) and displays full handshake analysis results (leveraging `analyze_handshake()` and automatic simulation fallback when the file is absent). The Attack screen includes a dedicated PMKID simulation button and a new WPS simulation button. **Android UI now uses `kivy.metrics.dp` for all sizes with minimum 64dp touch targets for proper scaling and finger-friendly interaction across device densities.**
 
-The plugin system is available through the shared `Auditor` instance (register_mutator / load_mutator_plugin) before starting an attack or wordlist generation. The AI Predictor (powered by the bundled tiny model) is used automatically by wordlist generation and can be called via `auditor.predict_passwords(...)`.
+The plugin system is available through the shared `Auditor` instance (register_mutator / load_mutator_plugin) before starting an attack or wordlist generation. The AI Predictor (powered by the bundled tiny model) is used automatically by wordlist generation and can be called via `auditor.predict_passwords(...)`. The sample plugins in `examples/plugins/` can be loaded at runtime on both desktop and Android.
 
 Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Dark theme is available on both desktop and Android.
 
@@ -334,7 +345,11 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 │   └── tests/
 │       └── test_auditor.py        # Pytest cases for simulation, ethics, reporting
 ├── examples/
-│   └── audit_flow.py              # Runnable full pipeline: scan → wordlist → simulated attack → pmkid → wps → hashcat export → report
+│   ├── audit_flow.py              # Runnable full pipeline: scan → wordlist → simulated attack → pmkid → wps → hashcat export → report
+│   └── plugins/
+│       ├── leet.py                # Leetspeak variations (@, 3, !, $)
+│       ├── corporate_rules.py     # Enterprise patterns, dept codes, fiscal years
+│       └── seasonal.py            # Date, season and holiday suffixes
 ├── main.py                        # Android APK entrypoint (imports WaveBruteApp)
 ├── tests/test_auditor.py          # Comprehensive test suite for Auditor, plugins, model, batch and CLI (simulation only)
 └── tests/test_gui.py              # Comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
@@ -376,7 +391,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Add macOS airport scanning support in scanner.py for full cross-platform coverage
 - [x] Implement dedicated CLI command for handshake capture analysis and export
 - [x] Add comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
-- [ ] Create examples/plugins/ directory with documented sample mutator files
+- [x] Create examples/plugins/ directory with documented sample mutator files
 - [ ] Enhance ConsentManager to support exporting timestamped audit logs as CSV
 - [ ] Implement configurable report templates allowing users to supply custom Jinja2 files
 - [ ] Add progress indicators and ETA to CLI batch and long-running simulation commands
