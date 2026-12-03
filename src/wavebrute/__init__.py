@@ -31,6 +31,9 @@ The new batch_audit() method allows auditing many networks in a single call
 (running attack + optional PMKID + WPS + predictions simulations) and aggregates
 results for easy one-command reporting.
 
+The ConsentManager now supports exporting a full timestamped audit trail
+as CSV (export_audit_log()) for compliance, reporting and classroom use.
+
 Public API:
     from wavebrute import (
         Auditor, WordlistGenerator, ReportBuilder, ConsentManager,
@@ -46,6 +49,7 @@ Public API:
     print(model.predict("CafeWiFi", 5))
     auditor.build_report(format="html")  # new: Markdown + HTML supported
     batch = auditor.batch_audit(["Net1", "Net2"], max_attempts=4000)
+    auditor.export_audit_log("audit_log.csv")
 """
 
 __version__ = "0.1.0"

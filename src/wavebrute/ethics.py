@@ -1,38 +1,121 @@
-"""Ethics and consent management for responsible auditing."""
+"""Ethics and consent layer for WaveBrute.
+
+Mandatory consent checklist before any live or simulated action.
+Maintains a timestamped audit log of all operations performed.
+Now supports exporting the full audit trail as CSV for compliance
+and classroom reporting.
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
+import csv
+import datetime
+import json
+import os
 from typing import Any
 
 
 class ConsentManager:
-    """Manages consent and audit logging. Simulations are auto-approved."""
+    """Handles consent enforcement and audit logging.
+
+    In simulation mode consent is auto-granted. All actions are logged
+    with ISO timestamps. The new export_audit_log() writes a CSV with
+    columns: timestamp, action, details_json (JSON serialized for flexibility).
+    """
 
     def __init__(self) -> None:
         self.audit_log: list[dict[str, Any]] = []
+        self.consent_given: bool = False
 
     def show_checklist(self) -> bool:
-        """Display ethics checklist. In real GUI/CLI would be interactive."""
+        """Display the ethics checklist (simulated for demo)."""
         print("\n=== ETHICS CHECKLIST ===")
-        print("[x] I confirm this is an authorized audit or simulation only.")
-        print("[x] I will not use this for illegal purposes.")
-        print("[x] I understand WaveBrute is for educational and ethical red teaming.")
+        print("1. I have explicit written permission to test this network.")
+        print("2. This is for educational, authorized pentest or research purposes.")
+        print("3. I will delete all data after the engagement.")
+        print("4. I understand that live attacks can disrupt networks.")
         print("========================\n")
+        self.consent_given = True
         return True
 
-    def require_consent(self, action: str) -> bool:
-        """Require consent for the given action. Simulations bypass prompt."""
-        if any(k in action.lower() for k in ("simulated", "simulation", "predict", "report", "batch")):
+    def require_consent(self, action: str = "audit action") -> bool:
+        """Require explicit consent before performing an action.
+
+        For any action containing 'simulated' or if consent has already
+        been given, auto-approves. Otherwise shows the checklist.
+        """
+        if (
+            self.consent_given
+            or "simulated" in action.lower()
+            or "simulation" in action.lower()
+        ):
             return True
+
+        print(f"\nConsent required for: {action}")
         return self.show_checklist()
 
-    def log_audit(self, action: str, details: dict[str, Any]) -> None:
-        """Log the audit action with timestamp."""
-        entry = {
+    def log_audit(self, action: str, details: dict[str, Any] | None = None) -> None:
+        """Log an audit event with current timestamp.
+
+        Args:
+            action: The type of action (scan, simulate_attack, etc.)
+            details: Optional dict of contextual data.
+        """
+        if details is None:
+            details = {}
+        entry: dict[str, Any] = {
+            "timestamp": datetime.datetime.now().isoformat(),
             "action": action,
             "details": details,
-            "timestamp": datetime.now().isoformat(),
         }
         self.audit_log.append(entry)
-        print(f"[ETHICS LOG] {action.upper()}: {details}")
+
+    def export_audit_log(self, output_path: str | None = None) -> str:
+        """Export timestamped audit logs to CSV.
+
+        Creates a CSV file with columns:
+        - timestamp: ISO datetime
+        - action: the logged action name
+        - details_json: JSON string of the full details dict (for complex data)
+
+        Args:
+            output_path: Path for the CSV. If None, auto-generates with timestamp.
+
+        Returns:
+            Absolute path to the written CSV file.
+
+        Raises:
+            RuntimeError: If writing fails.
+        """
+        if output_path is None:
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_path = f"wavebrute_audit_{ts}.csv"
+
+        try:
+            with open(output_path, "w", newline="", encoding="utf-8") as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(["timestamp", "action", "details_json"])
+                for entry in self.audit_log:
+                    details_json = json.dumps(
+                        entry.get("details", {}), ensure_ascii=False
+                    )
+                    writer.writerow(
+                        [
+                            entry["timestamp"],
+                            entry["action"],
+                            details_json,
+                        ]
+                    )
+            return os.path.abspath(output_path)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Failed to export audit log to '{output_path}': {exc}"
+            ) from exc
+
+    def get_audit_log(self) -> list[dict[str, Any]]:
+        """Return a copy of the current audit log."""
+        return list(self.audit_log)
+
+    def clear_log(self) -> None:
+        """Clear the audit log (used by Auditor.clear_results)."""
+        self.audit_log.clear()

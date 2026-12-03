@@ -12,9 +12,7 @@ Implements the primary Auditor class with full support for:
 - Result collection for PDF/Markdown/HTML reporting
 - Plugin system for custom wordlist mutators (register_mutator, load_mutator_plugin)
 - Tiny on-device password prediction model (bundled trained patterns)
-
-All methods include strict input validation and helpful error messages.
-Simulation mode is the secure default.
+- Timestamped audit log CSV export via ConsentManager
 """
 
 from __future__ import annotations
@@ -41,15 +39,14 @@ class Auditor:
 
     Provides scan(), simulate_attack(), simulate_pmkid_attack(),
     simulate_wps_attack(), analyze_handshake(), export_for_hashcat(),
-    build_report(), predict_passwords(), register_mutator() and
-    load_mutator_plugin() as the primary public interface. All operations
-    respect the ConsentManager and default to safe simulation mode. The
-    integrated WordlistGenerator supports custom mutator plugins. The new
-    TinyPasswordModel (bundled after training on weak-password patterns)
-    powers AI suggestions and direct password prediction.
-
-    Live scanning now supports Linux (iwlist), macOS (airport) and
-    Windows (netsh/Npcap).
+    build_report(), predict_passwords(), register_mutator(),
+    load_mutator_plugin() and the new export_audit_log() as the
+    primary public interface. All operations respect the ConsentManager
+    and default to safe simulation mode. The integrated WordlistGenerator
+    supports custom mutator plugins. The new TinyPasswordModel (bundled
+    after training on weak-password patterns) powers AI suggestions and
+    direct password prediction. Live scanning now supports Linux (iwlist),
+    macOS (airport) and Windows (netsh/Npcap).
     """
 
     def __init__(self, simulation_mode: bool = True, interface: str = "wlan0") -> None:
@@ -525,6 +522,27 @@ class Auditor:
         )
         return batch_results
 
+    def export_audit_log(self, output_path: str | None = None) -> str:
+        """Export the full timestamped audit trail as CSV via ConsentManager.
+
+        The CSV contains every consent check, scan, simulation, report
+        generation etc. performed in this Auditor session. Columns are
+        timestamp, action and details_json (full context as JSON).
+
+        Args:
+            output_path: Where to save the CSV (auto-generated with timestamp
+                if None).
+
+        Returns:
+            Absolute path to the generated CSV file.
+
+        Raises:
+            RuntimeError: If the file cannot be written.
+        """
+        path = self.consent_manager.export_audit_log(output_path)
+        self.consent_manager.log_audit("export_audit_log", {"output_path": path})
+        return path
+
     def _simulate_scan(self) -> list[dict[str, Any]]:
         """Return hard-coded but realistic networks for simulation mode.
 
@@ -870,6 +888,7 @@ class Auditor:
     def clear_results(self) -> None:
         """Clear all stored results (useful when starting a new audit)."""
         self.results.clear()
+        self.consent_manager.clear_log()
         self.audit_log.clear()
 
 
@@ -896,6 +915,8 @@ if __name__ == "__main__":
     print(f"Markdown report written to: {md_path}")
     html_path = auditor.build_report("HTML Audit", format="html")
     print(f"HTML report written to: {html_path}")
+    audit_path = auditor.export_audit_log()
+    print(f"Audit log CSV written to: {audit_path}")
 
     print("\n=== Plugin system demo ===")
     def demo_mutator(word: str):

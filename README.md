@@ -392,7 +392,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Implement dedicated CLI command for handshake capture analysis and export
 - [x] Add comprehensive tests for GUI screens, theme toggling and CaptureScreen workflows
 - [x] Create examples/plugins/ directory with documented sample mutator files
-- [ ] Enhance ConsentManager to support exporting timestamped audit logs as CSV
+- [x] Enhance ConsentManager to support exporting timestamped audit logs as CSV
 - [ ] Implement configurable report templates allowing users to supply custom Jinja2 files
 - [ ] Add progress indicators and ETA to CLI batch and long-running simulation commands
 - [ ] Improve docs/index.html with updated GUI screenshots and interactive demo embed
