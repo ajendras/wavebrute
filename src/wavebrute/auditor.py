@@ -25,13 +25,11 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from scapy.all import rdpcap  # graceful fallback if unavailable
-
-from .scanner import scan_wifi
-from .wordlist import WordlistGenerator
 from .ethics import ConsentManager
-from .utils import parse_cap_file, generate_ai_suggestions
 from .report import ReportBuilder
+from .scanner import scan_wifi
+from .utils import generate_ai_suggestions, parse_cap_file
+from .wordlist import WordlistGenerator
 
 
 class Auditor:
@@ -64,7 +62,7 @@ class Auditor:
             ValueError: If simulation_mode is not bool or interface is empty.
         """
         if not isinstance(simulation_mode, bool):
-            raise ValueError("simulation_mode must be a boolean (True for safe demo mode)")
+            raise TypeError("simulation_mode must be a boolean (True for safe demo mode)")
         if not isinstance(interface, str) or not interface.strip():
             raise ValueError(
                 "interface must be a non-empty string (e.g. 'wlan0', 'wlp2s0', 'Wi-Fi', 'en0'). "
@@ -361,7 +359,7 @@ class Auditor:
                     analysis: dict[str, Any] = parsed
                 else:
                     analysis = self._simulate_handshake_analysis(capfile)
-            except (OSError, ValueError, RuntimeError, ImportError) as exc:
+            except (OSError, ValueError, RuntimeError, ImportError):
                 analysis = self._simulate_handshake_analysis(capfile)
 
         analysis["file"] = capfile
@@ -831,7 +829,7 @@ class Auditor:
         self,
         title: str = "WaveBrute Ethical Audit Report",
         output_path: str | None = None,
-        format: str = "pdf",  # noqa: A002
+        format: str = "pdf",
     ) -> str:
         """Generate a professional report from all collected results.
 

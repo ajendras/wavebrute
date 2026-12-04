@@ -36,8 +36,8 @@ as CSV (export_audit_log()) for compliance, reporting and classroom use.
 
 Public API:
     from wavebrute import (
-        Auditor, WordlistGenerator, ReportBuilder, ConsentManager,
-        TinyPasswordModel, register_mutator
+        Auditor, ConsentManager, ReportBuilder, TinyPasswordModel,
+        WordlistGenerator, register_mutator, __version__
     )
 
     auditor = Auditor(simulation_mode=True)
@@ -55,17 +55,17 @@ Public API:
 __version__ = "0.1.0"
 
 from .auditor import Auditor
-from .wordlist import WordlistGenerator, register_mutator
-from .report import ReportBuilder
 from .ethics import ConsentManager
+from .report import ReportBuilder
 from .utils import TinyPasswordModel
+from .wordlist import WordlistGenerator, register_mutator
 
 __all__ = [
     "Auditor",
-    "WordlistGenerator",
-    "ReportBuilder",
     "ConsentManager",
+    "ReportBuilder",
     "TinyPasswordModel",
-    "register_mutator",
+    "WordlistGenerator",
     "__version__",
+    "register_mutator",
 ]
