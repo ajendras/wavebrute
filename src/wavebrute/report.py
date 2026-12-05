@@ -1,7 +1,9 @@
-"""Report generation for WaveBrute audits.
+"""Report generation for WaveBrute.
 
-Supports PDF (via ReportLab with brutalist styling), Markdown, and HTML
-(with inline neo-brutalist CSS). Used by Auditor.build_report().
+Supports professional PDF reports via ReportLab (neo-brutalist styling with
+thick borders and high-contrast colours) and HTML/Markdown via Jinja2.
+Custom Jinja2 templates are fully supported for HTML and Markdown output
+while PDF remains a clean, fixed professional layout.
 """
 
 from __future__ import annotations
@@ -12,188 +14,287 @@ from typing import Any
 
 import jinja2
 from reportlab.lib import colors
+from reportlab.lib.colors import HexColor, black, white
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 class ReportBuilder:
-    """Builds professional audit reports from collected results.
+    """Builds audit reports in PDF, HTML or Markdown.
 
-    Supports PDF (ReportLab), Markdown and HTML outputs. HTML uses
-    neo-brutalist styling (thick borders, neon accents). All outputs
-    include timelines, findings, AI hints and responsible-use notes.
+    PDF uses ReportLab with thick-bordered neo-brutalist tables.
+    HTML and Markdown support custom Jinja2 templates (context includes
+    title, results, date, summary and recommendations). Falls back to
+    built-in brutalist-styled templates.
     """
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         self.results = results
-        self.template_env = jinja2.Environment(
-            loader=jinja2.BaseLoader(),
-            autoescape=True,
-        )
 
     @classmethod
     def from_results(cls, results: list[dict[str, Any]]) -> ReportBuilder:
-        """Create builder from list of audit result dicts."""
         return cls(results)
 
-    def render_template(self, title: str, fmt: str = "md") -> str:
-        """Render results into a string template for Markdown/HTML."""
-        context = {
-            "title": title,
-            "results": self.results,
-            "generated_at": datetime.now().isoformat(),
-            "total_findings": len([r for r in self.results if r.get("simulation", False)]),
-        }
-        if fmt == "md":
-            template_str = """# {{ title }}
-
-**Generated:** {{ generated_at }}
-**Findings:** {{ total_findings }}
-
-## Audit Results
-{% for result in results %}
-### {{ result.get('type', 'unknown').replace('_', ' ').title() }}
-- SSID: {{ result.get('ssid', 'N/A') }}
-- Success: {{ result.get('success', result.get('has_handshake', 'N/A')) }}
-{% if result.get('password') or result.get('pin') %}
-- Recovered: {{ result.get('password') or result.get('pin') }}
-{% endif %}
-- Timestamp: {{ result.get('timestamp', 'N/A') }}
-{% endfor %}
-
-**Recommendations**
-- Use strong unique passwords (>20 chars)
-- Disable WPS on all routers
-- Prefer WPA3 where available
-- Only audit networks you own or have explicit permission for
-"""
-        else:  # html
-            template_str = """<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>{{ title }}</title>
-    <style>
-        body { font-family: monospace; background:#111; color:#0f0; margin:0; padding:40px; }
-        h1 { background:#ff004d; color:#000; padding:30px; border:8px solid #00ff9f; text-align:center; font-size:42px; }
-        .card { background:#1a1a1a; border:6px solid #ffff00; padding:20px; margin:20px 0; }
-        table { border-collapse:collapse; width:100%; }
-        th, td { border:4px solid #ff004d; padding:12px; text-align:left; }
-        th { background:#ffff00; color:#000; }
-    </style>
-</head>
-<body>
-    <h1>{{ title }}</h1>
-    <p>Generated: {{ generated_at }} • Simulations only</p>
-    {% for result in results %}
-    <div class="card">
-        <h2>{{ result.get('type', 'unknown') }} — {{ result.get('ssid', 'N/A') }}</h2>
-        <p>Success: <strong>{{ result.get('success', result.get('has_handshake', 'N/A')) }}</strong></p>
-        {% if result.get('password') %}<p>Password: <strong>{{ result.get('password') }}</strong></p>{% endif %}
-        {% if result.get('pin') %}<p>PIN: <strong>{{ result.get('pin') }}</strong></p>{% endif %}
-    </div>
-    {% endfor %}
-    <footer style="margin-top:60px;border-top:6px solid #00ff9f;padding-top:20px;">
-        Ethical audit only. Delete data after use.
-    </footer>
-</body>
-</html>
-"""
-        template = self.template_env.from_string(template_str)
-        return template.render(context)
-
-    def to_pdf(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
-    ) -> str:
-        """Generate PDF report using ReportLab with thick borders and brutalist colors."""
-        if output_path is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = f"wavebrute_report_{timestamp}.pdf"
-        if not str(output_path).lower().endswith(".pdf"):
-            output_path = f"{output_path}.pdf"
-
-        doc = SimpleDocTemplate(str(output_path), pagesize=A4, rightMargin=40, leftMargin=40)
+    def to_pdf(self, title: str, output_path: str) -> str:
+        """Generate PDF report using ReportLab with neo-brutalist styling."""
+        doc = SimpleDocTemplate(output_path, pagesize=A4)
         styles = getSampleStyleSheet()
 
-        brutal_title = ParagraphStyle(
-            "BrutalTitle",
+        title_style = ParagraphStyle(
+            name="Title",
             parent=styles["Title"],
+            fontName="Helvetica-Bold",
             fontSize=28,
-            textColor=colors.black,
-            backColor=colors.yellow,
-            borderColor=colors.black,
-            borderWidth=6,
-            borderPadding=(12, 12, 12, 12),
+            textColor=HexColor("#ff004d"),
+            alignment=1,
             spaceAfter=30,
+            leading=30,
         )
-        normal = styles["Normal"]
 
-        elements = [Paragraph(f"{title}", brutal_title), Spacer(1, 20)]
+        elements = []
+        elements.append(Paragraph(title, title_style))
+        elements.append(Spacer(1, 20))
 
-        data = [["Type", "Target", "Outcome", "Notes"]]
-        for res in self.results:
-            rtype = res.get("type", "unknown").replace("_", " ").upper()
-            target = res.get("ssid", res.get("file", "N/A"))
-            outcome = "SUCCESS" if res.get("success") or res.get("has_handshake") else "SIM"
-            notes = (res.get("password") or res.get("pin") or res.get("notes", ""))[:35]
-            data.append([rtype, target, outcome, notes])
+        summary = (
+            f"Generated on {datetime.now().strftime('%Y-%m-%d %H:%M')} | "
+            f"{len(self.results)} findings (simulation mode)"
+        )
+        elements.append(Paragraph(summary, styles["Normal"]))
+        elements.append(Spacer(1, 30))
 
-        table = Table(data, colWidths=[110, 110, 70, 200])
+        data = [["Type", "SSID", "Success", "Details"]]
+        for r in self.results:
+            typ = r.get("type", "unknown")[:20]
+            ssid = r.get("ssid", "N/A")[:20]
+            success = str(r.get("success", r.get("has_handshake", "N/A")))
+            detail = (
+                r.get("password")
+                or r.get("pin")
+                or r.get("notes", "")[:40]
+                or "N/A"
+            )
+            data.append([typ, ssid, success, detail])
+
+        table = Table(data, colWidths=[90, 110, 60, 190])
         table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.pink),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
-                    ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                    ("BACKGROUND", (0, 0), (-1, 0), HexColor("#ff004d")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), white),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, 0), 14),
-                    ("BACKGROUND", (0, 1), (-1, -1), colors.lightgrey),
-                    ("GRID", (0, 0), (-1, -1), 3, colors.black),
-                    ("BOX", (0, 0), (-1, -1), 6, colors.black),
+                    ("FONTSIZE", (0, 0), (-1, 0), 12),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), 12),
+                    ("BACKGROUND", (0, 1), (-1, -1), HexColor("#eeeeee")),
+                    ("GRID", (0, 0), (-1, -1), 3, HexColor("#00ff9f")),
+                    ("BOX", (0, 0), (-1, -1), 6, black),
+                    ("FONTSIZE", (0, 1), (-1, -1), 10),
                 ]
             )
         )
         elements.append(table)
         elements.append(Spacer(1, 30))
+
+        rec_style = ParagraphStyle(
+            name="Recommendations",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=11,
+            spaceAfter=12,
+        )
+        elements.append(Paragraph("<b>Responsible Recommendations</b>", rec_style))
         elements.append(
             Paragraph(
-                "All operations were performed in safe simulation mode. "
-                "Use only on networks you own or have explicit written permission to test. "
-                "WaveBrute encourages responsible security education.",
-                normal,
+                "• Always obtain explicit consent before live testing<br/>"
+                "• Disable WPS on every router<br/>"
+                "• Use WPA3 with unique 20+ character passwords<br/>"
+                "• Monitor for rogue APs and review logs regularly<br/>"
+                "• This report was generated entirely in simulation mode.",
+                styles["Normal"],
             )
         )
 
         doc.build(elements)
-        return os.path.abspath(str(output_path))
-
-    def to_markdown(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
-    ) -> str:
-        """Generate Markdown report (GitHub-friendly)."""
-        if output_path is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = f"wavebrute_report_{timestamp}.md"
-        if not str(output_path).lower().endswith((".md", ".markdown")):
-            output_path = f"{output_path}.md"
-
-        content = self.render_template(title, "md")
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return os.path.abspath(str(output_path))
+        return os.path.abspath(output_path)
 
     def to_html(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str | None = None
+        self, title: str, output_path: str, template_path: str | None = None
     ) -> str:
-        """Generate HTML report with embedded neo-brutalist styling."""
-        if output_path is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = f"wavebrute_report_{timestamp}.html"
-        if not str(output_path).lower().endswith(".html"):
-            output_path = f"{output_path}.html"
-
-        content = self.render_template(title, "html")
+        """Render HTML report, using custom template if provided."""
+        context = self._build_context(title)
+        if template_path and os.path.isfile(template_path):
+            with open(template_path, encoding="utf-8") as f:
+                template = jinja2.Template(f.read())
+        else:
+            template = jinja2.Template(self._default_html_template())
+        html = template.render(**context)
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return os.path.abspath(str(output_path))
+            f.write(html)
+        return os.path.abspath(output_path)
+
+    def to_markdown(
+        self, title: str, output_path: str, template_path: str | None = None
+    ) -> str:
+        """Render Markdown report, using custom template if provided."""
+        context = self._build_context(title)
+        if template_path and os.path.isfile(template_path):
+            with open(template_path, encoding="utf-8") as f:
+                template = jinja2.Template(f.read())
+        else:
+            template = jinja2.Template(self._default_md_template())
+        md = template.render(**context)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(md)
+        return os.path.abspath(output_path)
+
+    def _build_context(self, title: str) -> dict[str, Any]:
+        return {
+            "title": title,
+            "results": self.results,
+            "date": datetime.now().isoformat(),
+            "summary": (
+                f"Audited {len(self.results)} items. All operations were "
+                "safe in-memory simulations."
+            ),
+            "recommendations": [
+                "Always obtain explicit written consent before any live audit",
+                "Disable WPS on all routers immediately",
+                "Use WPA3 with unique 20+ character passwords",
+                "Regularly audit connected devices and router logs",
+                "Only use tools like WaveBrute on networks you own or are authorized to test",
+            ],
+        }
+
+    def _default_html_template(self) -> str:
+        return """<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{ title }}</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        body {
+            font-family: 'Press Start 2P', monospace;
+            background: #111111;
+            color: #00ff9f;
+            padding: 40px;
+            line-height: 1.6;
+        }
+        .brutalist {
+            background: #000000;
+            border: 8px solid #ff004d;
+            padding: 40px;
+            box-shadow: 12px 12px 0 #ffff00;
+            max-width: 960px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #ffff00;
+            border-bottom: 6px solid #ff004d;
+            padding-bottom: 20px;
+            text-align: center;
+            font-size: 2.2em;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 30px 0;
+            border: 6px solid #00ff9f;
+        }
+        th, td {
+            border: 4px solid #ffff00;
+            padding: 14px;
+            text-align: left;
+        }
+        th {
+            background: #ff004d;
+            color: white;
+        }
+        ul {
+            margin-top: 30px;
+        }
+        li {
+            margin-bottom: 12px;
+            border-left: 6px solid #ffff00;
+            padding-left: 14px;
+        }
+        .footer {
+            margin-top: 60px;
+            text-align: center;
+            font-size: 0.8em;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+    <div class="brutalist">
+        <h1>{{ title }}</h1>
+        <p><strong>Date:</strong> {{ date }}</p>
+        <p>{{ summary }}</p>
+
+        <h2 style="color:#ffff00;">Findings</h2>
+        <table>
+            <tr>
+                <th>Type</th>
+                <th>SSID</th>
+                <th>Success</th>
+                <th>Detail</th>
+            </tr>
+            {% for r in results %}
+            <tr>
+                <td>{{ r.get('type', 'N/A') }}</td>
+                <td>{{ r.get('ssid', 'N/A') }}</td>
+                <td>{{ r.get('success', r.get('has_handshake', 'N/A')) }}</td>
+                <td>{{ r.get('password') or r.get('pin') or r.get('notes', 'N/A') }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+
+        <h2 style="color:#ffff00;">Recommendations</h2>
+        <ul>
+            {% for rec in recommendations %}
+            <li>{{ rec }}</li>
+            {% endfor %}
+        </ul>
+
+        <div class="footer">
+            Generated by WaveBrute • Ethical by design • Simulation only
+        </div>
+    </div>
+</body>
+</html>"""
+
+    def _default_md_template(self) -> str:
+        return """# {{ title }}
+
+**Date:** {{ date }}
+
+{{ summary }}
+
+## Findings
+
+| Type | SSID | Success | Detail |
+|------|------|---------|--------|
+{% for r in results %}
+| {{ r.get('type', 'N/A') }} | {{ r.get('ssid', 'N/A') }} | {{ r.get('success', r.get('has_handshake', 'N/A')) }} | {{ r.get('password') or r.get('pin') or r.get('notes', 'N/A') }} |
+{% endfor %}
+
+## Recommendations
+
+{% for rec in recommendations %}
+* {{ rec }}
+{% endfor %}
+
+---
+
+**Generated by WaveBrute** — Ethical WiFi auditing toolkit (all actions were safe simulations).
+"""
+
+    def render_template(self, template_path: str, context: dict[str, Any]) -> str:
+        """Low-level template rendering for custom Jinja2 files."""
+        if not os.path.isfile(template_path):
+            raise FileNotFoundError(f"Template not found: {template_path}")
+        with open(template_path, encoding="utf-8") as f:
+            template = jinja2.Template(f.read())
+        return template.render(**context)
