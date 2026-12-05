@@ -34,6 +34,12 @@ results for easy one-command reporting.
 The ConsentManager now supports exporting a full timestamped audit trail
 as CSV (export_audit_log()) for compliance, reporting and classroom use.
 
+**New:** Configurable report templates. Users can supply a custom Jinja2
+file via build_report(..., template_path="custom.jinja2", format="html|md").
+The template receives a rich context (title, results, date, summary) and can
+produce fully branded HTML or Markdown output while the PDF layout remains
+a clean ReportLab-based professional document.
+
 Public API:
     from wavebrute import (
         Auditor, ConsentManager, ReportBuilder, TinyPasswordModel,
@@ -50,6 +56,12 @@ Public API:
     auditor.build_report(format="html")  # new: Markdown + HTML supported
     batch = auditor.batch_audit(["Net1", "Net2"], max_attempts=4000)
     auditor.export_audit_log("audit_log.csv")
+    # Custom template example
+    auditor.build_report(
+        title="Custom Audit",
+        format="html",
+        template_path="examples/custom_report_template.jinja2"
+    )
 """
 
 __version__ = "0.1.0"
