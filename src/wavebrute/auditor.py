@@ -20,10 +20,11 @@ from __future__ import annotations
 import os
 import platform
 import random
+import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 
 from .ethics import ConsentManager
 from .report import ReportBuilder
@@ -45,6 +46,10 @@ class Auditor:
     after training on weak-password patterns) powers AI suggestions and
     direct password prediction. Live scanning now supports Linux (iwlist),
     macOS (airport) and Windows (netsh/Npcap).
+
+    The simulate_* and batch_audit methods accept an optional show_progress
+    flag (default False) that prints live percentage, rate and ETA to the
+    terminal (intended for CLI use).
     """
 
     def __init__(self, simulation_mode: bool = True, interface: str = "wlan0") -> None:
@@ -170,6 +175,7 @@ class Auditor:
         ssid: str,
         wordlist_path: str | None = None,
         max_attempts: int = 10000,
+        show_progress: bool = False,
     ) -> dict[str, Any]:
         """Perform a completely safe, in-memory brute-force simulation.
 
@@ -182,6 +188,8 @@ class Auditor:
             ssid: Target network SSID.
             wordlist_path: Optional path to a wordlist file (if None, one is generated).
             max_attempts: Maximum simulation iterations for performance.
+            show_progress: If True, print live progress percentage, rate and ETA
+                to the terminal (CLI-friendly).
 
         Returns:
             Dict with success status, discovered password (if any), stats,
@@ -208,7 +216,9 @@ class Auditor:
                 "Mandatory consent checklist was not completed."
             )
 
-        result = self._run_in_memory_attack(ssid, wordlist_path, max_attempts)
+        result = self._run_in_memory_attack(
+            ssid, wordlist_path, max_attempts, show_progress=show_progress
+        )
         self.results.append(result)
         self.consent_manager.log_audit("simulate_attack", result)
         return result
@@ -217,6 +227,7 @@ class Auditor:
         self,
         ssid: str,
         max_attempts: int = 8000,
+        show_progress: bool = False,
     ) -> dict[str, Any]:
         """Perform a safe in-memory simulation of a PMKID attack.
 
@@ -229,6 +240,8 @@ class Auditor:
         Args:
             ssid: Target network SSID.
             max_attempts: Cap on simulation iterations.
+            show_progress: If True, print live progress percentage, rate and ETA
+                to the terminal (CLI-friendly).
 
         Returns:
             Dict with success, password, stats, and PMKID-specific notes.
@@ -247,7 +260,9 @@ class Auditor:
                 "Complete the consent checklist first."
             )
 
-        result = self._run_pmkid_simulation(ssid, max_attempts)
+        result = self._run_pmkid_simulation(
+            ssid, max_attempts, show_progress=show_progress
+        )
         self.results.append(result)
         self.consent_manager.log_audit("simulate_pmkid_attack", result)
         return result
@@ -256,6 +271,7 @@ class Auditor:
         self,
         ssid: str,
         max_attempts: int = 11000,
+        show_progress: bool = False,
     ) -> dict[str, Any]:
         """Perform a safe in-memory simulation of WPS PIN brute-force.
 
@@ -266,6 +282,8 @@ class Auditor:
         Args:
             ssid: Target network SSID.
             max_attempts: Cap on simulation iterations (reflects effective space).
+            show_progress: If True, print live progress percentage, rate and ETA
+                to the terminal (CLI-friendly).
 
         Returns:
             Dict with success, recovered PIN, stats and strong recommendation
@@ -285,7 +303,9 @@ class Auditor:
                 "Complete the consent checklist first."
             )
 
-        result = self._run_wps_simulation(ssid, max_attempts)
+        result = self._run_wps_simulation(
+            ssid, max_attempts, show_progress=show_progress
+        )
         self.results.append(result)
         self.consent_manager.log_audit("simulate_wps_attack", result)
         return result
@@ -447,6 +467,7 @@ class Auditor:
         max_attempts: int = 8000,
         include_pmkid: bool = True,
         include_predictions: bool = True,
+        show_progress: bool = False,
     ) -> list[dict[str, Any]]:
         """Audit multiple networks in a single batch using safe simulations.
 
@@ -464,6 +485,8 @@ class Auditor:
             max_attempts: Maximum simulation attempts per network.
             include_pmkid: Whether to also run PMKID simulation for each SSID.
             include_predictions: Whether to run AI password predictions for each.
+            show_progress: If True, display live progress and ETA for each
+                simulation (CLI-friendly).
 
         Returns:
             List of all result dictionaries produced by the batch run.
@@ -487,12 +510,14 @@ class Auditor:
         batch_results: list[dict[str, Any]] = []
 
         for ssid in ssids:
-            attack = self.simulate_attack(ssid, max_attempts=max_attempts)
+            attack = self.simulate_attack(
+                ssid, max_attempts=max_attempts, show_progress=show_progress
+            )
             batch_results.append(attack)
 
             if include_pmkid:
                 pmkid = self.simulate_pmkid_attack(
-                    ssid, max_attempts=max_attempts // 2
+                    ssid, max_attempts=max_attempts // 2, show_progress=show_progress
                 )
                 batch_results.append(pmkid)
 
@@ -591,13 +616,15 @@ class Auditor:
     def _run_in_memory_attack(
         self,
         ssid: str,
-        wordlist_path: str | None,
+        wordlist_path: Optional[str],
         max_attempts: int,
+        show_progress: bool = False,
     ) -> dict[str, Any]:
         """Internal simulation engine.
 
         Uses the shared self.wordlist_generator (with any registered custom
         mutators) and augments it with AI suggestions from the bundled model.
+        When show_progress=True, live ETA and percentage are printed.
         """
         start_time = time.time()
 
@@ -617,9 +644,22 @@ class Auditor:
 
         cracked_password: str | None = None
         attempts = 0
+        update_freq = max(1, max_attempts // 30)
 
         for password in wordlist[:max_attempts]:
             attempts += 1
+            if show_progress and (attempts % update_freq == 0 or attempts >= max_attempts):
+                percent = min(100, int((attempts / max_attempts) * 100))
+                elapsed = time.time() - start_time
+                rate = attempts / elapsed if elapsed > 0 else 0
+                eta = (max_attempts - attempts) / rate if rate > 0 else 0
+                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
+                sys.stdout.write(
+                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
+                    f"{rate:4.0f} att/s | {attempts}/{max_attempts} "
+                )
+                sys.stdout.flush()
+
             if password.lower() == secret.lower() or any(
                 kw in password.lower()
                 for kw in ("123", "admin", "pass", "wifi", candidate[:5])
@@ -628,6 +668,17 @@ class Auditor:
                 break
 
         duration = time.time() - start_time
+
+        if show_progress:
+            percent = 100
+            elapsed = duration
+            rate = attempts / elapsed if elapsed > 0 else 0
+            eta_str = "0.0s"
+            sys.stdout.write(
+                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
+                f"({rate:.0f} att/s){' ' * 15}\n"
+            )
+            sys.stdout.flush()
 
         success = cracked_password is not None
         return {
@@ -651,14 +702,15 @@ class Auditor:
         }
 
     def _run_pmkid_simulation(
-        self, ssid: str, max_attempts: int
+        self, ssid: str, max_attempts: int, show_progress: bool = False
     ) -> dict[str, Any]:
         """Internal engine for PMKID simulation.
 
         Uses the shared self.wordlist_generator (with any registered custom
         mutators) + AI hints from the bundled tiny model. The cracking
         condition is tuned to demonstrate typical weak passwords found in
-        PMKID captures.
+        PMKID captures. When show_progress=True, live ETA and percentage
+        are printed.
         """
         start_time = time.time()
 
@@ -672,9 +724,22 @@ class Auditor:
 
         cracked_password: str | None = None
         attempts = 0
+        update_freq = max(1, max_attempts // 30)
 
         for password in wordlist[:max_attempts]:
             attempts += 1
+            if show_progress and (attempts % update_freq == 0 or attempts >= max_attempts):
+                percent = min(100, int((attempts / max_attempts) * 100))
+                elapsed = time.time() - start_time
+                rate = attempts / elapsed if elapsed > 0 else 0
+                eta = (max_attempts - attempts) / rate if rate > 0 else 0
+                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
+                sys.stdout.write(
+                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
+                    f"{rate:4.0f} att/s | {attempts}/{max_attempts} "
+                )
+                sys.stdout.flush()
+
             p_lower = password.lower()
             if (
                 p_lower == secret
@@ -686,6 +751,17 @@ class Auditor:
                 break
 
         duration = time.time() - start_time
+
+        if show_progress:
+            percent = 100
+            elapsed = duration
+            rate = attempts / elapsed if elapsed > 0 else 0
+            eta_str = "0.0s"
+            sys.stdout.write(
+                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
+                f"({rate:.0f} att/s){' ' * 15}\n"
+            )
+            sys.stdout.flush()
 
         success = cracked_password is not None
         return {
@@ -709,11 +785,14 @@ class Auditor:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def _run_wps_simulation(self, ssid: str, max_attempts: int) -> dict[str, Any]:
+    def _run_wps_simulation(
+        self, ssid: str, max_attempts: int, show_progress: bool = False
+    ) -> dict[str, Any]:
         """Internal engine for WPS PIN simulation.
 
         Demonstrates 8-digit PIN brute-force with checksum. Uses common
         defaults and a deterministic success path for reproducible demos.
+        When show_progress=True, live ETA and percentage are printed.
         """
         start_time = time.time()
 
@@ -722,9 +801,22 @@ class Auditor:
         success = False
         attempts = 0
         max_tries = min(max_attempts, 11000)
+        update_freq = max(1, max_tries // 30)
 
         for i in range(max_tries):
             attempts += 1
+            if show_progress and (attempts % update_freq == 0 or attempts >= max_tries):
+                percent = min(100, int((attempts / max_tries) * 100))
+                elapsed = time.time() - start_time
+                rate = attempts / elapsed if elapsed > 0 else 0
+                eta = (max_tries - attempts) / rate if rate > 0 else 0
+                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
+                sys.stdout.write(
+                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
+                    f"{rate:4.0f} att/s | {attempts}/{max_tries} "
+                )
+                sys.stdout.flush()
+
             test_pin = f"{random.randint(0, 99999999):08d}"
             if test_pin in common_pins or i == 0:  # deterministic success on first try for tests
                 pin = "12345670"
@@ -732,6 +824,17 @@ class Auditor:
                 break
 
         duration = time.time() - start_time
+
+        if show_progress:
+            percent = 100
+            elapsed = duration
+            rate = attempts / elapsed if elapsed > 0 else 0
+            eta_str = "0.0s"
+            sys.stdout.write(
+                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
+                f"({rate:.0f} att/s){' ' * 15}\n"
+            )
+            sys.stdout.flush()
 
         return {
             "type": "wps_simulation",
