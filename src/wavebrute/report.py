@@ -1,289 +1,212 @@
-"""Report generation for WaveBrute.
+"""Report generation module for WaveBrute.
 
-Supports professional PDF output via ReportLab (neo-brutalist styling with
-thick borders, neon pink/lime/yellow accents) and HTML/Markdown via Jinja2.
-Custom templates are supported for HTML/Markdown reports.
+Uses ReportLab for PDF output and Jinja2 for HTML/Markdown with support for custom templates.
 """
 
 from __future__ import annotations
 
+import datetime
 import os
-from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import jinja2
-from reportlab.lib.colors import HexColor, black, white
+from reportlab.lib.colors import HexColor, black
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 
 class ReportBuilder:
-    """Builds audit reports in PDF, HTML or Markdown.
+    """Builds professional reports from audit results."""
 
-    PDF uses ReportLab with brutalist design (thick borders, high-contrast
-    neon colors). HTML/Markdown support custom Jinja2 templates that receive
-    context variables (title, results, date, summary, recommendations).
-    """
+    def __init__(self, results: list[dict[str, Any]]) -> None:
+        self.results = results or []
 
     @classmethod
-    def from_results(cls, results: list[dict[str, Any]]) -> "ReportBuilder":
+    def from_results(cls, results: list[dict[str, Any]]) -> ReportBuilder:
         """Create builder from collected audit results."""
         return cls(results)
 
-    def __init__(self, results: list[dict[str, Any]]) -> None:
-        self.results = results
-
-    def to_pdf(
-        self, title: str = "WaveBrute Ethical Audit Report", output_path: str = "report.pdf"
-    ) -> str:
-        """Generate PDF with neo-brutalist styling."""
-        if not output_path.endswith(".pdf"):
-            output_path = output_path + ".pdf"
+    def to_pdf(self, title: str = "WaveBrute Ethical WiFi Audit", output_path: str | None = None) -> str:
+        """Generate PDF using ReportLab with neo-brutalist styling."""
+        if output_path is None:
+            output_path = "wavebrute_audit_report.pdf"
+        output_path = str(Path(output_path).with_suffix(".pdf"))
 
         doc = SimpleDocTemplate(
             output_path,
             pagesize=A4,
-            rightMargin=36,
-            leftMargin=36,
-            topMargin=36,
-            bottomMargin=36,
+            rightMargin=50,
+            leftMargin=50,
+            topMargin=50,
+            bottomMargin=50,
         )
         styles = getSampleStyleSheet()
-
         title_style = ParagraphStyle(
-            "Title",
+            name="Title",
             parent=styles["Title"],
-            fontName="Helvetica-Bold",
-            fontSize=24,
+            fontSize=22,
             textColor=HexColor("#ff004d"),
-            spaceAfter=30,
+            spaceAfter=40,
+            alignment=1,
         )
         heading_style = ParagraphStyle(
-            "Heading",
+            name="Heading",
             parent=styles["Heading2"],
-            fontName="Helvetica-Bold",
             fontSize=16,
-            textColor=HexColor("#00ff9f"),
-            spaceAfter=12,
+            textColor=black,
+            spaceAfter=20,
+            borderColor=HexColor("#00ff9f"),
+            borderWidth=2,
+            borderPadding=(5, 5, 5, 5),
         )
         normal_style = styles["Normal"]
 
-        elements = []
-        elements.append(Paragraph(title, title_style))
-        elements.append(Spacer(1, 0.5 * inch))
-        elements.append(
-            Paragraph(
-                f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-                normal_style,
-            )
-        )
-        elements.append(Spacer(1, 0.5 * inch))
+        story = [Paragraph(title, title_style)]
+        story.append(Paragraph(f"<b>Date:</b> {datetime.datetime.now().strftime('%Y-%m-%d at %H:%M')}", normal_style))
+        story.append(Spacer(1, 30))
+        story.append(Paragraph("Key Findings", heading_style))
 
-        summary = self._generate_summary()
-        elements.append(Paragraph("Summary", heading_style))
-        elements.append(Paragraph(summary, normal_style))
-        elements.append(Spacer(1, 0.25 * inch))
-
-        elements.append(Paragraph("Findings", heading_style))
         for result in self.results:
-            text = self._format_result(result)
-            elements.append(Paragraph(text, normal_style))
-            elements.append(Spacer(1, 0.2 * inch))
+            ssid = result.get("ssid", "Unknown Network")
+            success = result.get("success", False)
+            rtype = result.get("type", "audit")
+            status = "✅ SUCCESS" if success else "❌ NO CRACK"
+            story.append(Paragraph(f"<b>{ssid}</b> — {rtype.upper()} — {status}", normal_style))
+            if result.get("password"):
+                story.append(Paragraph(f"Password: {result['password']}", normal_style))
+            if result.get("pin"):
+                story.append(Paragraph(f"PIN: {result['pin']}", normal_style))
+            if result.get("message"):
+                story.append(Paragraph(result["message"], normal_style))
+            story.append(Spacer(1, 15))
 
-        recs = self._collect_recommendations()
-        if recs:
-            elements.append(Paragraph("Recommendations", heading_style))
-            data = [[Paragraph(r, normal_style)] for r in recs]
-            t = Table(data, colWidths=[6 * inch])
-            t.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, -1), HexColor("#ffff00")),
-                        ("TEXTCOLOR", (0, 0), (-1, -1), black),
-                        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
-                        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-                        ("FONTSIZE", (0, 0), (-1, -1), 12),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
-                        ("GRID", (0, 0), (-1, -1), 4, black),
-                    ]
-                )
-            )
-            elements.append(t)
+        story.append(Spacer(1, 30))
+        story.append(Paragraph("Ethical Recommendations", heading_style))
+        recs = [
+            "1. Always obtain explicit written consent before any live audit.",
+            "2. Disable WPS on all routers — it is fundamentally insecure.",
+            "3. Use WPA3 with strong random 20+ character passwords.",
+            "4. Monitor for unauthorized access points regularly.",
+            "5. Never use default or predictable SSID names and passwords.",
+        ]
+        for rec in recs:
+            story.append(Paragraph(rec, normal_style))
+            story.append(Spacer(1, 6))
 
-        doc.build(elements)
-        return os.path.abspath(output_path)
+        doc.build(story)
+        return output_path
 
     def to_html(
         self,
-        title: str = "WaveBrute Ethical Audit Report",
-        output_path: str = "report.html",
+        title: str = "WaveBrute Audit",
+        output_path: str | None = None,
         template_path: str | None = None,
     ) -> str:
-        """Render HTML report (custom Jinja2 template supported)."""
-        if not output_path.endswith((".html", ".htm")):
-            output_path += ".html"
-
-        context = {
-            "title": title,
-            "results": self.results,
-            "date": datetime.now().isoformat(),
-            "summary": self._generate_summary(),
-            "recommendations": self._collect_recommendations(),
-        }
-
-        if template_path and os.path.isfile(template_path):
-            env = jinja2.Environment(loader=jinja2.FileSystemLoader(os.path.dirname(template_path)))
-            template = env.get_template(os.path.basename(template_path))
-        else:
-            template = jinja2.Template(
-                """<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>{{ title }}</title>
-    <style>
-        body {font-family: monospace; background:#111; color:#0f0; padding:40px; line-height:1.6;}
-        h1 {color:#ff004d; border-bottom:8px solid #ffff00; padding-bottom:10px;}
-        .card {border:6px solid #ffff00; background:#222; padding:20px; margin:20px 0;}
-        .neon {color:#00ff9f;}
-    </style>
-</head>
-<body>
-    <h1>{{ title }}</h1>
-    <p class="neon"><strong>Date:</strong> {{ date }}</p>
-    <p>{{ summary }}</p>
-    {% for result in results %}
-    <div class="card">
-        <h2 class="neon">{{ result.get('ssid', result.get('type', 'Result')) }}</h2>
-        <p><strong>Success:</strong> {{ result.get('success', 'N/A') }}</p>
-        {% if result.get('password') %}<p><strong>Password:</strong> {{ result.get('password') }}</p>{% endif %}
-        {% if result.get('pin') %}<p><strong>PIN:</strong> {{ result.get('pin') }}</p>{% endif %}
-        {% if result.get('notes') %}<p>{{ result.get('notes') }}</p>{% endif %}
-    </div>
-    {% endfor %}
-    <h2 class="neon">Recommendations</h2>
-    <ul>
-    {% for rec in recommendations %}
-        <li>{{ rec }}</li>
-    {% endfor %}
-    </ul>
-</body>
-</html>
-"""
-            )
-
-        html_content = template.render(**context)
+        """Generate HTML report, optionally using custom Jinja2 template."""
+        content = self.render_template(template_path=template_path, format="html", title=title)
+        if output_path is None:
+            output_path = "wavebrute_audit_report.html"
+        output_path = str(Path(output_path).with_suffix(".html"))
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(html_content)
-        return os.path.abspath(output_path)
+            f.write(content)
+        return output_path
 
     def to_markdown(
         self,
-        title: str = "WaveBrute Ethical Audit Report",
-        output_path: str = "report.md",
+        title: str = "WaveBrute Audit",
+        output_path: str | None = None,
         template_path: str | None = None,
     ) -> str:
-        """Render Markdown report (custom Jinja2 template supported)."""
-        if not output_path.endswith(".md"):
-            output_path += ".md"
+        """Generate Markdown report."""
+        content = self.render_template(template_path=template_path, format="md", title=title)
+        if output_path is None:
+            output_path = "wavebrute_audit_report.md"
+        output_path = str(Path(output_path).with_suffix(".md"))
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return output_path
 
+    def render_template(self, template_path: str | None = None, format: str = "html", title: str = "Audit Report") -> str:
+        """Render report using custom or default template."""
         context = {
             "title": title,
             "results": self.results,
-            "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "summary": self._generate_summary(),
-            "recommendations": self._collect_recommendations(),
+            "date": datetime.datetime.now().isoformat(),
+            "summary": {
+                "total": len(self.results),
+                "success_count": sum(1 for r in self.results if r.get("success")),
+                "recommendation": "This is a simulation. Always follow ethical guidelines and obtain consent for real audits."
+            }
         }
 
-        if template_path and os.path.isfile(template_path):
-            env = jinja2.Environment(loader=jinja2.FileSystemLoader(os.path.dirname(template_path)))
+        if template_path and os.path.exists(template_path):
+            env = jinja2.Environment(loader=jinja2.FileSystemLoader("."))
             template = env.get_template(os.path.basename(template_path))
-        else:
-            template = jinja2.Template(
-                """# {{ title }}
+            return template.render(**context)
 
-**Generated:** {{ date }}
+        if format.lower() in ("html", "htm"):
+            return self._default_html_template(context)
+        return self._default_md_template(context)
 
-{{ summary }}
-
-## Findings
-
-{% for r in results %}
-### {{ r.get('ssid', r.get('type', 'Entry')) }}
-
-**Success:** {{ r.get('success', 'N/A') }}
-
-{% if r.get('password') %}**Password:** `{{ r.password }}`{% endif %}
-{% if r.get('pin') %}**PIN:** `{{ r.pin }}`{% endif %}
-**Notes:** {{ r.get('notes', 'None') }}
-
-{% endfor %}
-
-## Recommendations
-
-{% for rec in recommendations %}
-- {{ rec }}
-{% endfor %}
+    def _default_html_template(self, context: dict[str, Any]) -> str:
+        html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{context["title"]}</title>
+    <style>
+        body {{ font-family: 'Courier New', monospace; background: #111; color: #0f0; padding: 2rem; line-height: 1.6; }}
+        h1 {{ color: #ff004d; border-bottom: 6px solid #00ff9f; padding-bottom: 10px; }}
+        .result {{ background: #222; border: 4px solid #ff0; padding: 1rem; margin: 1rem 0; }}
+    </style>
+</head>
+<body>
+    <h1>{context["title"]}</h1>
+    <p><strong>Generated:</strong> {context["date"]}</p>
+    <h2>Summary</h2>
+    <p>Total networks: {context["summary"]["total"]}<br>
+       Successes: {context["summary"]["success_count"]}</p>
+    <h2>Recommendations</h2>
+    <p>{context["summary"]["recommendation"]}</p>
+    <h2>Results</h2>
 """
-            )
+        for r in context["results"]:
+            html += f"""    <div class="result">
+        <h3>{r.get("ssid", "Network")}</h3>
+        <p>Success: {'Yes' if r.get("success") else 'No'}</p>
+        <p>{r.get("message", "")}</p>
+    </div>
+"""
+        html += "</body></html>"
+        return html
 
-        md_content = template.render(**context)
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(md_content)
-        return os.path.abspath(output_path)
+    def _default_md_template(self, context: dict[str, Any]) -> str:
+        md = f"""# {context["title"]}
 
-    def _generate_summary(self) -> str:
-        successes = sum(1 for r in self.results if r.get("success", False))
-        total = len(self.results)
-        return (
-            f"Audit completed with {successes} successful simulation(s) "
-            f"out of {total} total actions. All activity respected the "
-            "Ethics Guard and used safe simulation mode."
-        )
+**Generated:** {context["date"]}
 
-    def _format_result(self, result: dict[str, Any]) -> str:
-        ssid = result.get("ssid", "Unknown")
-        if result.get("type") == "brute_force_simulation":
-            status = "CRACKED" if result.get("success") else "SECURE"
-            pw = result.get("password", "N/A")
-            return (
-                f"<b>Network:</b> {ssid}<br/>"
-                f"Status: {status}<br/>"
-                f"Password: {pw}<br/>"
-                f"Attempts: {result.get('attempts', 0)}"
-            )
-        if result.get("type") == "pmkid_simulation":
-            return (
-                f"<b>PMKID Simulation:</b> {ssid}<br/>"
-                f"Success: {result.get('success')}<br/>"
-                f"Notes: {result.get('notes', '')}"
-            )
-        if result.get("type") == "wps_simulation":
-            return (
-                f"<b>WPS Simulation:</b> {ssid}<br/>"
-                f"PIN: {result.get('pin', 'N/A')}<br/>"
-                f"Success: {result.get('success')}"
-            )
-        if "has_handshake" in result:
-            return (
-                f"<b>Handshake Analysis:</b> {result.get('file', 'N/A')}<br/>"
-                f"Handshake present: {result.get('has_handshake')}<br/>"
-                f"Estimate: {result.get('crack_time_estimate', 'N/A')}"
-            )
-        return f"<b>Result:</b> {ssid} - {str(result)[:120]}..."
+## Summary
 
-    def _collect_recommendations(self) -> list[str]:
-        recs = set()
-        for r in self.results:
-            if isinstance(r.get("recommendations"), list):
-                for rec in r["recommendations"]:
-                    recs.add(rec)
-        return sorted(recs) or [
-            "Use unique 20+ character passwords",
-            "Disable WPS on all routers",
-            "Prefer WPA3 where available",
-            "Perform audits only with explicit consent",
-            "Monitor for rogue access points",
-        ]
+- Total networks audited: {context["summary"]["total"]}
+- Successful cracks: {context["summary"]["success_count"]}
+
+## Ethical Recommendations
+
+{context["summary"]["recommendation"]}
+
+## Detailed Results
+
+"""
+        for r in context["results"]:
+            md += f"""
+### {r.get("ssid", "Unknown")}
+
+- **Type:** {r.get("type", "simulation")}
+- **Outcome:** {'Cracked' if r.get("success") else 'Not cracked'}
+- **Details:** {r.get("message", r.get("password", "N/A"))}
+
+---
+"""
+        return md
