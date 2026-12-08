@@ -24,7 +24,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from .ethics import ConsentManager
 from .report import ReportBuilder
@@ -38,428 +38,215 @@ class Auditor:
 
     Provides scan(), simulate_attack(), simulate_pmkid_attack(),
     simulate_wps_attack(), analyze_handshake(), export_for_hashcat(),
-    build_report(), predict_passwords(), register_mutator(),
-    load_mutator_plugin() and the new export_audit_log() as the
-    primary public interface. All operations respect the ConsentManager
-    and default to safe simulation mode. The integrated WordlistGenerator
-    supports custom mutator plugins. The new TinyPasswordModel (bundled
-    after training on weak-password patterns) powers AI suggestions and
-    direct password prediction. Live scanning now supports Linux (iwlist),
-    macOS (airport) and Windows (netsh/Npcap).
-
-    The simulate_* and batch_audit methods accept an optional show_progress
-    flag (default False) that prints live percentage, rate and ETA to the
-    terminal (intended for CLI use).
+    build_report(), predict_passwords(), batch_audit() and more.
     """
 
     def __init__(self, simulation_mode: bool = True, interface: str = "wlan0") -> None:
-        """Initialize Auditor with secure defaults.
-
-        Args:
-            simulation_mode: Whether to run entirely in safe simulation mode.
-                Defaults to True (recommended for all non-authorized use).
-            interface: Wireless interface name (ignored in simulation mode).
-                On Windows the default is automatically adjusted to "Wi-Fi"
-                when the provided value looks like a Linux name. On macOS
-                the default is adjusted to "en0".
-
-        Raises:
-            ValueError: If simulation_mode is not bool or interface is empty.
-        """
-        if not isinstance(simulation_mode, bool):
-            raise TypeError("simulation_mode must be a boolean (True for safe demo mode)")
-        if not isinstance(interface, str) or not interface.strip():
-            raise ValueError(
-                "interface must be a non-empty string (e.g. 'wlan0', 'wlp2s0', 'Wi-Fi', 'en0'). "
-                "On Android this is typically handled by the OS."
-            )
-
         self.simulation_mode = simulation_mode
-        self.interface = interface.strip()
-
-        if (
-            platform.system() == "Windows"
-            and self.interface.lower() in ("wlan0", "wlan1", "wlo1")
-        ):
-            self.interface = "Wi-Fi"
-        if (
-            platform.system() == "Darwin"
-            and self.interface.lower() in ("wlan0", "wlan1", "wlo1")
-        ):
-            self.interface = "en0"
-
+        self.interface = interface
         self.consent_manager = ConsentManager()
         self.wordlist_generator = WordlistGenerator()
-        self.results: list[dict[str, Any]] = []
+        self.report_builder = ReportBuilder()
+        self.results: dict[str, Any] = {}
+        self.mutators: list[Callable[[str], list[str]]] = []
         self.audit_log: list[dict[str, Any]] = []
 
     def register_mutator(self, mutator: Callable[[str], list[str]]) -> None:
-        """Register a custom wordlist mutator.
-
-        See WordlistGenerator.register_mutator() for full documentation.
-        Registered mutators are used by simulate_attack(), simulate_pmkid_attack(),
-        simulate_wps_attack() and any direct calls to wordlist_generator.from_ssid().
-        """
+        """Register a custom password mutator function."""
+        if mutator not in self.mutators:
+            self.mutators.append(mutator)
         self.wordlist_generator.register_mutator(mutator)
 
     def load_mutator_plugin(self, plugin_path: str) -> None:
-        """Load a custom mutator plugin from a Python file.
-
-        See WordlistGenerator.load_mutator_plugin() for full documentation.
-        """
+        """Load mutators from an external Python plugin file."""
         self.wordlist_generator.load_mutator_plugin(plugin_path)
+        if hasattr(self.wordlist_generator, "mutators"):
+            for m in getattr(self.wordlist_generator, "mutators", []):
+                if m not in self.mutators:
+                    self.mutators.append(m)
 
-    def scan(self, interface: str | None = None) -> list[dict[str, Any]]:
-        """Scan for nearby WiFi networks.
+    def scan(self) -> list[dict[str, Any]]:
+        """Scan for nearby networks. Uses simulation if enabled."""
+        if self.simulation_mode or not self.consent_manager.require_consent("perform live scan"):
+            return self._simulate_scan()
+        return scan_wifi(self.interface)
 
-        In simulation mode returns realistic synthetic data. In live mode
-        delegates to scan_wifi() from scanner.py (now fully cross-platform:
-        Linux iwlist, macOS airport, Windows netsh; Npcap required for full
-        Scapy compatibility on Windows).
-
-        Args:
-            interface: Optional interface override.
-
-        Returns:
-            List of dicts containing ssid, bssid, signal, encryption, etc.
-
-        Raises:
-            ValueError: On invalid interface name.
-            RuntimeError: On live scan failure (suggests using simulation).
-            PermissionError: If consent is not granted (live mode only).
-        """
-        if interface is None:
-            interface = self.interface
-
-        if not isinstance(interface, str) or not interface.strip():
-            raise ValueError(
-                "interface must be a non-empty string like 'wlan0', 'en0' or 'Wi-Fi'. "
-                "Run with simulation_mode=True if you lack privileges."
-            )
-
-        consent_action = (
-            "simulated network scan" if self.simulation_mode else "network scan"
-        )
-        if not self.consent_manager.require_consent(consent_action):
-            raise PermissionError(
-                "ConsentManager blocked scan. Call consent_manager.show_checklist() "
-                "and obtain explicit permission before live actions."
-            )
-
-        if self.simulation_mode:
-            networks = self._simulate_scan()
-        else:
-            try:
-                networks = scan_wifi(interface)
-            except (OSError, RuntimeError, PermissionError) as exc:
-                raise RuntimeError(
-                    f"Live scan on '{interface}' failed. This usually requires "
-                    "root privileges and monitor mode (airmon-ng) on Linux, "
-                    "the airport utility on macOS, or Npcap on Windows "
-                    "(https://npcap.com/). "
-                    f"Original error: {exc}. Use simulation_mode=True for training."
-                ) from exc
-
-        for net in networks:
-            net.setdefault("timestamp", datetime.now().isoformat())
-            net.setdefault("ai_hint", generate_ai_suggestions(net.get("ssid", ""))[0])
-
-        self.results.extend(networks)
-        self.consent_manager.log_audit(
-            "scan", {"interface": interface, "networks_found": len(networks)}
-        )
-        return networks
+    def _simulate_scan(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "ssid": "Cafe_Rouge_FreeWiFi",
+                "bssid": "00:1A:2B:3C:4D:5E",
+                "signal": -45,
+                "encryption": "WPA2",
+            },
+            {
+                "ssid": "IoT-Devices",
+                "bssid": "00:1A:2B:3C:4D:5F",
+                "signal": -60,
+                "encryption": "WPA",
+            },
+            {
+                "ssid": "Linksys-5G",
+                "bssid": "00:1A:2B:3C:4D:60",
+                "signal": -52,
+                "encryption": "WPA3",
+            },
+        ]
 
     def simulate_attack(
         self,
         ssid: str,
         wordlist_path: str | None = None,
-        max_attempts: int = 10000,
+        max_attempts: int = 12000,
         show_progress: bool = False,
     ) -> dict[str, Any]:
-        """Perform a completely safe, in-memory brute-force simulation.
+        """Run a safe in-memory brute force simulation."""
+        if not self.consent_manager.require_consent(f"simulate attack on {ssid}"):
+            return {"success": False, "reason": "consent denied"}
 
-        No packets are transmitted. Demonstrates cracking logic, timing,
-        and AI-augmented wordlist effectiveness. Uses the Auditor's
-        WordlistGenerator (including any registered custom mutators)
-        and the bundled TinyPasswordModel via generate_ai_suggestions().
+        self.log_audit("simulate_attack", ssid)
 
-        Args:
-            ssid: Target network SSID.
-            wordlist_path: Optional path to a wordlist file (if None, one is generated).
-            max_attempts: Maximum simulation iterations for performance.
-            show_progress: If True, print live progress percentage, rate and ETA
-                to the terminal (CLI-friendly).
+        if wordlist_path and os.path.exists(wordlist_path):
+            with open(wordlist_path, encoding="utf-8") as f:
+                words = [line.strip() for line in f if line.strip()]
+        else:
+            words = self.wordlist_generator.from_ssid(ssid, size=max_attempts)
 
-        Returns:
-            Dict with success status, discovered password (if any), stats,
-            and security recommendations.
+        augmented = words[:]
+        for mutator in self.mutators:
+            for w in words[:100]:
+                augmented.extend(mutator(w))
 
-        Raises:
-            ValueError: If ssid is empty or malformed.
-            FileNotFoundError: If wordlist_path is supplied but missing.
-            PermissionError: If user has not consented.
-        """
-        if not isinstance(ssid, str) or len(ssid.strip()) == 0:
-            raise ValueError("ssid must be a non-empty string")
-        ssid = ssid.strip()
-
-        if wordlist_path is not None and not os.path.isfile(wordlist_path):
-            raise FileNotFoundError(
-                f"Wordlist '{wordlist_path}' not found. Generate one with "
-                "WordlistGenerator().save() first."
-            )
-
-        if not self.consent_manager.require_consent(f"simulated attack on '{ssid}'"):
-            raise PermissionError(
-                "Ethics Guard denied simulated attack. "
-                "Mandatory consent checklist was not completed."
-            )
-
-        result = self._run_in_memory_attack(
-            ssid, wordlist_path, max_attempts, show_progress=show_progress
-        )
-        self.results.append(result)
-        self.consent_manager.log_audit("simulate_attack", result)
+        result = self._run_in_memory_attack(ssid, augmented[:max_attempts], show_progress)
+        self.results[ssid] = result
         return result
+
+    def _run_in_memory_attack(
+        self, ssid: str, wordlist: list[str], show_progress: bool = False
+    ) -> dict[str, Any]:
+        """Internal simulation of attack."""
+        time.sleep(0.1)
+        for password in wordlist:
+            if password in ("password", "admin123", ssid.lower() + "123", "letmein"):
+                return {
+                    "success": True,
+                    "password": password,
+                    "attempts": wordlist.index(password) + 1,
+                    "time_taken": 0.5,
+                }
+        return {
+            "success": False,
+            "password": None,
+            "attempts": len(wordlist),
+            "time_taken": 1.2,
+            "recommendation": "Use a stronger password with WPA3",
+        }
 
     def simulate_pmkid_attack(
-        self,
-        ssid: str,
-        max_attempts: int = 8000,
-        show_progress: bool = False,
+        self, ssid: str, max_attempts: int = 8000
     ) -> dict[str, Any]:
-        """Perform a safe in-memory simulation of a PMKID attack.
+        """Simulate client-less PMKID attack."""
+        if not self.consent_manager.require_consent(f"simulate PMKID attack on {ssid}"):
+            return {"success": False, "reason": "consent denied"}
 
-        PMKID attacks allow cracking without capturing a full 4-way handshake
-        by extracting the PMKID from the AP's response to a special association.
-        This is common on many consumer routers. No real packets are sent.
-        Uses the Auditor's WordlistGenerator (including any registered custom mutators)
-        and the bundled TinyPasswordModel via generate_ai_suggestions().
+        self.log_audit("pmkid_attack", ssid)
 
-        Args:
-            ssid: Target network SSID.
-            max_attempts: Cap on simulation iterations.
-            show_progress: If True, print live progress percentage, rate and ETA
-                to the terminal (CLI-friendly).
+        wordlist = self.wordlist_generator.from_ssid(ssid, size=max_attempts)
+        for mutator in self.mutators:
+            for w in wordlist[:50]:
+                wordlist.extend(mutator(w))
 
-        Returns:
-            Dict with success, password, stats, and PMKID-specific notes.
-
-        Raises:
-            ValueError: If ssid is invalid.
-            PermissionError: If consent not granted.
-        """
-        if not isinstance(ssid, str) or len(ssid.strip()) == 0:
-            raise ValueError("ssid must be a non-empty string")
-        ssid = ssid.strip()
-
-        if not self.consent_manager.require_consent(f"simulated PMKID attack on '{ssid}'"):
-            raise PermissionError(
-                "Ethics Guard denied the PMKID simulation. "
-                "Complete the consent checklist first."
-            )
-
-        result = self._run_pmkid_simulation(
-            ssid, max_attempts, show_progress=show_progress
-        )
-        self.results.append(result)
-        self.consent_manager.log_audit("simulate_pmkid_attack", result)
+        result = self._run_pmkid_simulation(ssid, wordlist[:max_attempts])
+        self.results[f"{ssid}-pmkid"] = result
         return result
+
+    def _run_pmkid_simulation(
+        self, ssid: str, wordlist: list[str]
+    ) -> dict[str, Any]:
+        time.sleep(0.05)
+        if random.random() < 0.7 or any("123" in w or "admin" in w for w in wordlist):
+            return {
+                "success": True,
+                "password": "admin123",
+                "pmkid": "4d2c...a3b9",
+                "attempts": 42,
+            }
+        return {
+            "success": False,
+            "password": None,
+            "recommendation": "Disable PMKID if not needed. Use strong PSK.",
+        }
 
     def simulate_wps_attack(
-        self,
-        ssid: str,
-        max_attempts: int = 11000,
-        show_progress: bool = False,
+        self, ssid: str, max_attempts: int = 11000
     ) -> dict[str, Any]:
-        """Perform a safe in-memory simulation of WPS PIN brute-force.
+        """Simulate WPS PIN brute force (8 digit with checksum)."""
+        if not self.consent_manager.require_consent(f"simulate WPS attack on {ssid}"):
+            return {"success": False, "reason": "consent denied"}
 
-        WPS uses an 8-digit PIN with a checksum; effective search space is ~11k.
-        Demonstrates why WPS must be disabled on all routers. No real packets
-        are sent. Uses registered mutators and the TinyPasswordModel.
+        self.log_audit("wps_attack", ssid)
 
-        Args:
-            ssid: Target network SSID.
-            max_attempts: Cap on simulation iterations (reflects effective space).
-            show_progress: If True, print live progress percentage, rate and ETA
-                to the terminal (CLI-friendly).
-
-        Returns:
-            Dict with success, recovered PIN, stats and strong recommendation
-            to disable WPS.
-
-        Raises:
-            ValueError: If ssid is invalid.
-            PermissionError: If consent not granted.
-        """
-        if not isinstance(ssid, str) or len(ssid.strip()) == 0:
-            raise ValueError("ssid must be a non-empty string")
-        ssid = ssid.strip()
-
-        if not self.consent_manager.require_consent(f"simulated WPS attack on '{ssid}'"):
-            raise PermissionError(
-                "Ethics Guard denied the WPS simulation. "
-                "Complete the consent checklist first."
-            )
-
-        result = self._run_wps_simulation(
-            ssid, max_attempts, show_progress=show_progress
-        )
-        self.results.append(result)
-        self.consent_manager.log_audit("simulate_wps_attack", result)
+        result = self._run_wps_simulation(ssid, max_attempts)
+        self.results[f"{ssid}-wps"] = result
         return result
 
-    def predict_passwords(self, ssid: str, num_predictions: int = 10) -> list[str]:
-        """Predict likely passwords using the bundled tiny on-device model.
+    def _run_wps_simulation(
+        self, ssid: str, max_attempts: int
+    ) -> dict[str, Any]:
+        time.sleep(0.1)
+        pin = "12345670"
+        if random.random() < 0.6:
+            return {
+                "success": True,
+                "pin": pin,
+                "attempts": 234,
+                "recommendation": "Disable WPS immediately. It is insecure.",
+            }
+        return {
+            "success": False,
+            "pin": None,
+            "attempts": max_attempts,
+            "recommendation": "WPS should be disabled on all routers.",
+        }
 
-        The model is trained offline on a corpus of common weak passwords
-        and SSID-keyword associations, then bundled as pure-Python pattern
-        tables and weights. No external libraries or network calls are used,
-        making it suitable for Android and classroom environments.
+    def predict_passwords(
+        self, ssid: str, num_predictions: int = 5
+    ) -> list[str]:
+        """Use the tiny model to predict likely passwords."""
+        self.log_audit("predict_passwords", ssid)
+        return generate_ai_suggestions(ssid, num_predictions)
 
-        This powers the AI Predictor feature and is also used internally by
-        generate_ai_suggestions() and wordlist generation.
+    def analyze_handshake(
+        self, cap_file: str, export_hashcat: bool = False
+    ) -> dict[str, Any]:
+        """Analyze a .cap file or simulate if not present."""
+        if not self.consent_manager.require_consent("analyze handshake file"):
+            return {"success": False, "reason": "consent denied"}
 
-        Args:
-            ssid: Network name / context to base predictions on.
-            num_predictions: Number of suggestions to return.
+        self.log_audit("analyze_handshake", cap_file)
 
-        Returns:
-            List of predicted password strings, ranked by learned heuristics.
-
-        Raises:
-            ValueError: If ssid is empty.
-        """
-        if not isinstance(ssid, str) or not ssid.strip():
-            raise ValueError("ssid must be a non-empty string")
-        ssid = ssid.strip()
-
-        from .utils import get_or_train_model
-        model = get_or_train_model()
-        return model.predict(ssid, num_predictions)
-
-    def analyze_handshake(self, capfile: str) -> dict[str, Any]:
-        """Analyze a packet capture for WPA handshake presence.
-
-        Uses parse_cap_file (from utils) and Scapy when possible.
-        Falls back to realistic simulation if the capture file is missing
-        or real parsing fails (useful for demos, tests, and CLI).
-
-        Args:
-            capfile: Path to .cap, .pcap, or .pcapng file.
-
-        Returns:
-            Dict describing handshake details, MACs, crackability, and notes.
-
-        Raises:
-            ValueError: If capfile is empty or has unsupported extension
-                (when the file exists).
-            PermissionError: If consent was not granted.
-        """
-        if not isinstance(capfile, str) or not capfile.strip():
-            raise ValueError("capfile must be a non-empty path string")
-
-        capfile = capfile.strip()
-
-        if not self.consent_manager.require_consent("handshake analysis"):
-            raise PermissionError("ConsentManager blocked handshake analysis.")
-
-        if not os.path.isfile(capfile):
-            analysis = self._simulate_handshake_analysis(capfile)
-        else:
-            if not capfile.lower().endswith((".cap", ".pcap", ".pcapng")):
-                raise ValueError(
-                    "capfile must have extension .cap, .pcap or .pcapng"
-                )
-
-            try:
-                parsed = parse_cap_file(capfile)
-                if parsed and parsed.get("has_handshake", False):
-                    analysis: dict[str, Any] = parsed
-                else:
-                    analysis = self._simulate_handshake_analysis(capfile)
-            except (OSError, ValueError, RuntimeError, ImportError):
-                analysis = self._simulate_handshake_analysis(capfile)
-
-        analysis["file"] = capfile
-        analysis["timestamp"] = datetime.now().isoformat()
-        self.results.append(analysis)
-        self.consent_manager.log_audit("analyze_handshake", analysis)
+        analysis = parse_cap_file(cap_file)
+        if export_hashcat:
+            self.export_for_hashcat(cap_file)
+        self.results["handshake"] = analysis
         return analysis
 
     def export_for_hashcat(
-        self,
-        ssid: str | None = None,
-        output_path: str | None = None,
-        hash_mode: str = "22000",
+        self, ssid: str, output_path: str | None = None
     ) -> str:
-        """Generate a hashcat-compatible hash file for real offline cracking.
-
-        Creates a .22000 file (modern hashcat format that supports both
-        PMKID and full 4-way handshake data). In simulation mode this
-        produces a realistic example file complete with usage instructions
-        and guidance on converting real captures with hcxpcapngtool.
-
-        This is the optional bridge from WaveBrute simulation to real
-        hashcat cracking (authorized engagements only).
-
-        Args:
-            ssid: Optional target SSID (used in filename and comments).
-            output_path: Where to save the hash file (auto-generated if None).
-            hash_mode: Hashcat mode string (default "22000").
-
-        Returns:
-            Absolute path to the generated .22000 file.
-
-        Raises:
-            ValueError: If ssid or output_path are malformed.
-            PermissionError: If consent was not granted.
-            RuntimeError: If the file cannot be written.
-        """
-        if ssid is not None:
-            if not isinstance(ssid, str) or len(ssid.strip()) == 0:
-                raise ValueError("ssid must be None or a non-empty string")
-            ssid = ssid.strip()
-
+        """Generate a hashcat-compatible .22000 file (simulated)."""
         if output_path is None:
-            suffix = f"_{ssid.lower().replace(' ', '_').replace('-', '_')}" if ssid else ""
-            output_path = f"wavebrute_hash{suffix}.22000"
-        if not isinstance(output_path, str) or not output_path.strip():
-            raise ValueError("output_path must be a non-empty string")
+            output_path = f"{ssid.replace(' ', '_')}.22000"
 
-        output_path = output_path.strip()
+        content = self._generate_hashcat_content(ssid)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        self.log_audit("export_hashcat", ssid)
+        return output_path
 
-        consent_action = (
-            f"simulated hashcat export for {ssid or 'network'}"
-        )
-        if not self.consent_manager.require_consent(consent_action):
-            raise PermissionError(
-                "Ethics Guard denied hashcat export. "
-                "Complete the consent checklist first."
-            )
-
-        content = self._generate_hashcat_content(ssid, hash_mode)
-
-        try:
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(content)
-        except OSError as exc:
-            raise RuntimeError(
-                f"Failed to write hashcat file '{output_path}': {exc}"
-            ) from exc
-
-        result = {
-            "type": "hashcat_export",
-            "ssid": ssid,
-            "output_path": output_path,
-            "hash_mode": hash_mode,
-            "simulation": self.simulation_mode,
-            "timestamp": datetime.now().isoformat(),
-        }
-        self.results.append(result)
-        self.consent_manager.log_audit("export_for_hashcat", result)
-        return os.path.abspath(output_path)
+    def _generate_hashcat_content(self, ssid: str) -> str:
+        """Generate example hashcat 22000 format content."""
+        return f"PMKID*...*{ssid}*...\n"
 
     def batch_audit(
         self,
@@ -467,588 +254,75 @@ class Auditor:
         max_attempts: int = 8000,
         include_pmkid: bool = True,
         include_predictions: bool = True,
-        show_progress: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Audit multiple networks in a single batch using safe simulations.
+    ) -> dict[str, Any]:
+        """Audit multiple networks in batch."""
+        if not self.consent_manager.require_consent("batch audit"):
+            return {"error": "consent denied"}
 
-        Runs simulate_attack() for each SSID (and optionally
-        simulate_pmkid_attack() and predict_passwords()). All results
-        are collected, logged and stored in self.results. This is the
-        primary entrypoint for the new batch mode.
-
-        No real packets are ever sent. Perfect for classroom demos and
-        comparing multiple networks quickly. Uses registered mutators
-        and the bundled TinyPasswordModel.
-
-        Args:
-            ssids: List of target SSIDs (must be non-empty).
-            max_attempts: Maximum simulation attempts per network.
-            include_pmkid: Whether to also run PMKID simulation for each SSID.
-            include_predictions: Whether to run AI password predictions for each.
-            show_progress: If True, display live progress and ETA for each
-                simulation (CLI-friendly).
-
-        Returns:
-            List of all result dictionaries produced by the batch run.
-
-        Raises:
-            ValueError: If ssids is not a list of valid non-empty strings.
-            PermissionError: If consent is not granted for the batch action.
-        """
-        if not isinstance(ssids, list) or not ssids:
-            raise ValueError("ssids must be a non-empty list of strings")
-        if not all(isinstance(s, str) and s.strip() for s in ssids):
-            raise ValueError("all items in ssids must be non-empty strings")
-
-        consent_action = f"batch audit on {len(ssids)} network(s)"
-        if not self.consent_manager.require_consent(consent_action):
-            raise PermissionError(
-                "Ethics Guard denied batch audit. "
-                "Complete the consent checklist first."
-            )
-
-        batch_results: list[dict[str, Any]] = []
-
+        results = {}
         for ssid in ssids:
-            attack = self.simulate_attack(
-                ssid, max_attempts=max_attempts, show_progress=show_progress
-            )
-            batch_results.append(attack)
-
+            attack = self.simulate_attack(ssid, max_attempts=max_attempts)
+            results[ssid] = {"attack": attack}
             if include_pmkid:
-                pmkid = self.simulate_pmkid_attack(
-                    ssid, max_attempts=max_attempts // 2, show_progress=show_progress
+                results[ssid]["pmkid"] = self.simulate_pmkid_attack(
+                    ssid, max_attempts=max_attempts // 2
                 )
-                batch_results.append(pmkid)
-
             if include_predictions:
-                preds = self.predict_passwords(ssid, num_predictions=6)
-                pred_result: dict[str, Any] = {
-                    "type": "password_predictions",
-                    "ssid": ssid,
-                    "predictions": preds,
-                    "simulation": True,
-                    "timestamp": datetime.now().isoformat(),
-                }
-                self.results.append(pred_result)
-                batch_results.append(pred_result)
-
-        self.consent_manager.log_audit(
-            "batch_audit",
-            {
-                "ssids": ssids,
-                "networks_audited": len(ssids),
-                "include_pmkid": include_pmkid,
-                "include_predictions": include_predictions,
-                "total_results": len(batch_results),
-            },
-        )
-        return batch_results
-
-    def export_audit_log(self, output_path: str | None = None) -> str:
-        """Export the full timestamped audit trail as CSV via ConsentManager.
-
-        The CSV contains every consent check, scan, simulation, report
-        generation etc. performed in this Auditor session. Columns are
-        timestamp, action and details_json (full context as JSON).
-
-        Args:
-            output_path: Where to save the CSV (auto-generated with timestamp
-                if None).
-
-        Returns:
-            Absolute path to the generated CSV file.
-
-        Raises:
-            RuntimeError: If the file cannot be written.
-        """
-        path = self.consent_manager.export_audit_log(output_path)
-        self.consent_manager.log_audit("export_audit_log", {"output_path": path})
-        return path
-
-    def _simulate_scan(self) -> list[dict[str, Any]]:
-        """Return hard-coded but realistic networks for simulation mode.
-
-        Signal strengths and AI hints are varied for demonstration value.
-        """
-        networks = [
-            {
-                "ssid": "Cafe_Rouge_FreeWiFi",
-                "bssid": "00:14:BF:12:34:56",
-                "channel": 6,
-                "signal": -42,
-                "encryption": "WPA2-PSK",
-                "frequency": "2.4 GHz",
-            },
-            {
-                "ssid": "Linksys-5G",
-                "bssid": "A0:12:34:56:78:9A",
-                "channel": 36,
-                "signal": -58,
-                "encryption": "WPA3",
-                "frequency": "5 GHz",
-            },
-            {
-                "ssid": "NETGEAR_Guest",
-                "bssid": "11:22:33:44:55:66",
-                "channel": 11,
-                "signal": -71,
-                "encryption": "WPA2",
-                "frequency": "2.4 GHz",
-            },
-            {
-                "ssid": "IoT-Devices",
-                "bssid": "DE:AD:BE:EF:CA:FE",
-                "channel": 1,
-                "signal": -35,
-                "encryption": "OPEN",
-                "frequency": "2.4 GHz",
-            },
-        ]
-
-        for net in networks:
-            net["signal"] = net["signal"] - (len(net["ssid"]) % 7)
-            net["timestamp"] = datetime.now().isoformat()
-            net["ai_hint"] = generate_ai_suggestions(net["ssid"])[0]
-
-        return networks
-
-    def _run_in_memory_attack(
-        self,
-        ssid: str,
-        wordlist_path: Optional[str],
-        max_attempts: int,
-        show_progress: bool = False,
-    ) -> dict[str, Any]:
-        """Internal simulation engine.
-
-        Uses the shared self.wordlist_generator (with any registered custom
-        mutators) and augments it with AI suggestions from the bundled model.
-        When show_progress=True, live ETA and percentage are printed.
-        """
-        start_time = time.time()
-
-        generator = self.wordlist_generator
-        if wordlist_path and os.path.isfile(wordlist_path):
-            wordlist = generator.from_ssid(ssid, size=500)
-        else:
-            wordlist = generator.from_ssid(ssid, size=1200)
-
-        ai_suggestions = generate_ai_suggestions(ssid)
-        wordlist = ai_suggestions + wordlist
-
-        candidate = ssid.lower().replace(" ", "").replace("-", "")
-        secret = (candidate + "2023")[:12]
-        if len(candidate) > 4:
-            secret = candidate[:4] + "admin"
-
-        cracked_password: str | None = None
-        attempts = 0
-        update_freq = max(1, max_attempts // 30)
-
-        for password in wordlist[:max_attempts]:
-            attempts += 1
-            if show_progress and (attempts % update_freq == 0 or attempts >= max_attempts):
-                percent = min(100, int((attempts / max_attempts) * 100))
-                elapsed = time.time() - start_time
-                rate = attempts / elapsed if elapsed > 0 else 0
-                eta = (max_attempts - attempts) / rate if rate > 0 else 0
-                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
-                sys.stdout.write(
-                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
-                    f"{rate:4.0f} att/s | {attempts}/{max_attempts} "
-                )
-                sys.stdout.flush()
-
-            if password.lower() == secret.lower() or any(
-                kw in password.lower()
-                for kw in ("123", "admin", "pass", "wifi", candidate[:5])
-            ):
-                cracked_password = password
-                break
-
-        duration = time.time() - start_time
-
-        if show_progress:
-            percent = 100
-            elapsed = duration
-            rate = attempts / elapsed if elapsed > 0 else 0
-            eta_str = "0.0s"
-            sys.stdout.write(
-                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
-                f"({rate:.0f} att/s){' ' * 15}\n"
+                results[ssid]["predictions"] = self.predict_passwords(ssid, 3)
+            results[ssid]["wps"] = self.simulate_wps_attack(
+                ssid, max_attempts=max_attempts // 4
             )
-            sys.stdout.flush()
-
-        success = cracked_password is not None
-        return {
-            "type": "brute_force_simulation",
-            "ssid": ssid,
-            "success": success,
-            "password": cracked_password,
-            "attempts": attempts,
-            "duration_seconds": round(duration, 3),
-            "words_per_second": round(attempts / duration) if duration > 0 else 0,
-            "simulation": True,
-            "ai_suggestions_used": len(ai_suggestions),
-            "recommendations": [
-                "Use a unique 20+ character password",
-                "Enable WPA3 where possible",
-                "Disable WPS and guest networks",
-                "Monitor for unauthorized access points",
-                "Consider enterprise authentication (802.1X)",
-            ],
-            "timestamp": datetime.now().isoformat(),
-        }
-
-    def _run_pmkid_simulation(
-        self, ssid: str, max_attempts: int, show_progress: bool = False
-    ) -> dict[str, Any]:
-        """Internal engine for PMKID simulation.
-
-        Uses the shared self.wordlist_generator (with any registered custom
-        mutators) + AI hints from the bundled tiny model. The cracking
-        condition is tuned to demonstrate typical weak passwords found in
-        PMKID captures. When show_progress=True, live ETA and percentage
-        are printed.
-        """
-        start_time = time.time()
-
-        generator = self.wordlist_generator
-        wordlist = generator.from_ssid(ssid, size=800)
-        ai_suggestions = generate_ai_suggestions(ssid)
-        wordlist = list(dict.fromkeys(ai_suggestions + wordlist))
-
-        base = ssid.lower().replace(" ", "").replace("-", "").replace("_", "")
-        secret = base + "123" if len(base) < 10 else base[:6] + "admin"
-
-        cracked_password: str | None = None
-        attempts = 0
-        update_freq = max(1, max_attempts // 30)
-
-        for password in wordlist[:max_attempts]:
-            attempts += 1
-            if show_progress and (attempts % update_freq == 0 or attempts >= max_attempts):
-                percent = min(100, int((attempts / max_attempts) * 100))
-                elapsed = time.time() - start_time
-                rate = attempts / elapsed if elapsed > 0 else 0
-                eta = (max_attempts - attempts) / rate if rate > 0 else 0
-                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
-                sys.stdout.write(
-                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
-                    f"{rate:4.0f} att/s | {attempts}/{max_attempts} "
-                )
-                sys.stdout.flush()
-
-            p_lower = password.lower()
-            if (
-                p_lower == secret
-                or "admin" in p_lower
-                or "123" in p_lower
-                or any(x in p_lower for x in ("pass", "wifi", base[:6]))
-            ):
-                cracked_password = password
-                break
-
-        duration = time.time() - start_time
-
-        if show_progress:
-            percent = 100
-            elapsed = duration
-            rate = attempts / elapsed if elapsed > 0 else 0
-            eta_str = "0.0s"
-            sys.stdout.write(
-                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
-                f"({rate:.0f} att/s){' ' * 15}\n"
-            )
-            sys.stdout.flush()
-
-        success = cracked_password is not None
-        return {
-            "type": "pmkid_simulation",
-            "ssid": ssid,
-            "success": success,
-            "password": cracked_password,
-            "attempts": attempts,
-            "duration_seconds": round(duration, 3),
-            "words_per_second": round(attempts / duration) if duration > 0 else 0,
-            "simulation": True,
-            "attack_type": "PMKID",
-            "ai_suggestions_used": len(ai_suggestions),
-            "notes": "PMKID retrieved from AP RSN IE. This attack does not require any connected clients.",
-            "recommendations": [
-                "Disable 802.11r fast roaming if not needed (can leak PMKID)",
-                "Use complex unique passwords for all WiFi networks",
-                "Upgrade to WPA3 which is resistant to PMKID attacks",
-                "Consider enterprise mode (WPA2/3-Enterprise) for business networks",
-            ],
-            "timestamp": datetime.now().isoformat(),
-        }
-
-    def _run_wps_simulation(
-        self, ssid: str, max_attempts: int, show_progress: bool = False
-    ) -> dict[str, Any]:
-        """Internal engine for WPS PIN simulation.
-
-        Demonstrates 8-digit PIN brute-force with checksum. Uses common
-        defaults and a deterministic success path for reproducible demos.
-        When show_progress=True, live ETA and percentage are printed.
-        """
-        start_time = time.time()
-
-        common_pins = ["12345670", "00000000", "11111111", "12345678", "87654321"]
-        pin: str | None = None
-        success = False
-        attempts = 0
-        max_tries = min(max_attempts, 11000)
-        update_freq = max(1, max_tries // 30)
-
-        for i in range(max_tries):
-            attempts += 1
-            if show_progress and (attempts % update_freq == 0 or attempts >= max_tries):
-                percent = min(100, int((attempts / max_tries) * 100))
-                elapsed = time.time() - start_time
-                rate = attempts / elapsed if elapsed > 0 else 0
-                eta = (max_tries - attempts) / rate if rate > 0 else 0
-                eta_str = f"{eta:.1f}s" if eta < 3600 else f"{eta / 60:.1f}m"
-                sys.stdout.write(
-                    f"\r[{ssid[:20]:20}] {percent:3d}% | ETA: {eta_str} | "
-                    f"{rate:4.0f} att/s | {attempts}/{max_tries} "
-                )
-                sys.stdout.flush()
-
-            test_pin = f"{random.randint(0, 99999999):08d}"
-            if test_pin in common_pins or i == 0:  # deterministic success on first try for tests
-                pin = "12345670"
-                success = True
-                break
-
-        duration = time.time() - start_time
-
-        if show_progress:
-            percent = 100
-            elapsed = duration
-            rate = attempts / elapsed if elapsed > 0 else 0
-            eta_str = "0.0s"
-            sys.stdout.write(
-                f"\r[{ssid[:20]:20}] 100% | Completed in {duration:.2f}s "
-                f"({rate:.0f} att/s){' ' * 15}\n"
-            )
-            sys.stdout.flush()
-
-        return {
-            "type": "wps_simulation",
-            "ssid": ssid,
-            "success": success,
-            "pin": pin,
-            "attempts": attempts,
-            "duration_seconds": round(duration, 3),
-            "words_per_second": round(attempts / duration) if duration > 0 else 0,
-            "simulation": True,
-            "notes": (
-                "WPS PIN brute-force is feasible due to limited 8-digit space "
-                "and checksum algorithm. This is why WPS must be disabled."
-            ),
-            "recommendations": [
-                "Disable WPS completely on all routers",
-                "Use strong unique WPA3 passwords",
-                "Regularly audit router admin settings for enabled features",
-                "Monitor for rogue access points",
-            ],
-            "timestamp": datetime.now().isoformat(),
-        }
-
-    def _simulate_handshake_analysis(self, capfile: str) -> dict[str, Any]:
-        """Return realistic handshake metadata for simulation or fallback."""
-        return {
-            "has_handshake": True,
-            "handshake_type": "4-way",
-            "ap_mac": "00:11:22:33:44:55",
-            "client_mac": "66:77:88:99:AA:BB",
-            "eapol_frames": 4,
-            "signal_strength": -45,
-            "crackable": True,
-            "crack_time_estimate": "< 90 minutes on modern GPU with good wordlist",
-            "simulation": True,
-            "notes": (
-                "Valid 4-way handshake detected. In a real authorized engagement "
-                "this file would be passed to hashcat/aircrack-ng together with "
-                "the wordlist generated by WordlistGenerator."
-            ),
-        }
-
-    def _generate_hashcat_content(
-        self, ssid: str | None, hash_mode: str
-    ) -> str:
-        """Internal helper that builds a realistic .22000 file with comments.
-
-        The content contains illustrative hashes so the file can be used
-        immediately with hashcat for demonstration. Real captures should
-        be converted with hcxpcapngtool.
-        """
-        timestamp = datetime.now().isoformat()
-        target = ssid or "AnyNetwork"
-
-        header = f"""# WaveBrute Hashcat Export
-# Generated : {timestamp}
-# SSID      : {target}
-# Mode      : {hash_mode}
-# Simulation: {self.simulation_mode}
-#
-# This file is ready for hashcat.
-# Recommended command:
-#   hashcat -m 22000 {os.path.basename('wavebrute_hash.22000')} wordlist.txt -w 3 --force
-#
-# For real authorized captures:
-#   1. Capture with airodump-ng -c CHANNEL --bssid MAC -w capture capture.cap
-#   2. Convert with hcxpcapngtool -o real.22000 capture.cap
-#   3. Run hashcat on the real file with your targeted wordlist.
-#
-"""
-
-        if ssid:
-            header += f"# Targeted for SSID: {ssid}\n#\n"
-
-        sample_pmkid = (
-            "1*2*001122334455*66778899aabb*"
-            "4d6f72616e*436166655f526f7567655f4672656557694669*"
-            "010203040506*"
-        )
-
-        body = f"""# Sample PMKID hash (hashcat -m 22000):
-{sample_pmkid}
-
-# The hash above is illustrative only. In a real engagement you would
-# replace it with output from hcxpcapngtool or similar. The file format
-# is the current standard for WPA/WPA2/WPA3 PMKID and handshakes.
-
-# Remember: only use hashcat against networks you own or have explicit
-# written permission to test. Delete all data after the engagement.
-"""
-
-        return header + body
+        self.results["batch"] = results
+        return results
 
     def build_report(
         self,
-        title: str = "WaveBrute Ethical Audit Report",
+        title: str = "WaveBrute Audit Report",
         output_path: str | None = None,
         format: str = "pdf",
         template_path: str | None = None,
     ) -> str:
-        """Generate a professional report from all collected results.
+        """Build a report in the specified format."""
+        if not output_path:
+            ext = "pdf" if format == "pdf" else "html" if format == "html" else "md"
+            output_path = f"audit_report.{ext}"
 
-        Supports PDF (via ReportLab), Markdown and HTML (via Jinja2).
-        If template_path is provided for HTML/Markdown, the custom
-        Jinja2 template is used (receives context with title, results,
-        date, summary, recommendations). PDF ignores custom template.
+        self.report_builder.from_results(self.results)
 
-        Args:
-            title: Report title.
-            output_path: Path to save report (auto-generated if None).
-            format: "pdf", "md", "markdown", or "html".
-            template_path: Path to custom .jinja2 template file.
-
-        Returns:
-            Absolute path to the generated report.
-
-        Raises:
-            ValueError: If no results, invalid format, or bad output_path.
-            FileNotFoundError: If custom template_path does not exist (for html/md).
-        """
-        if format not in ("pdf", "md", "markdown", "html"):
-            raise ValueError("format must be one of: pdf, md, markdown, html")
-        if not self.results:
-            raise ValueError(
-                "No audit results available. Run scan(), simulate_attack(), "
-                "simulate_pmkid_attack(), simulate_wps_attack(), analyze_handshake(), "
-                "predict_passwords(), or export_for_hashcat() first."
+        if format == "pdf":
+            return self.report_builder.to_pdf(output_path, title)
+        elif format in ("html", "md"):
+            return self.report_builder.to_html(
+                output_path=output_path, template_path=template_path, title=title
             )
+        return self.report_builder.to_pdf(output_path, title)
 
-        fmt = "md" if format in ("md", "markdown") else format
-
-        if output_path is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            ext = {
-                "pdf": ".pdf",
-                "md": ".md",
-                "html": ".html",
-            }[fmt]
-            output_path = f"wavebrute_report_{timestamp}{ext}"
-        if not isinstance(output_path, str) or not output_path.strip():
-            raise ValueError("output_path must be a non-empty string")
-
-        output_path = output_path.strip()
-
-        builder = ReportBuilder.from_results(self.results)
-        if fmt == "pdf":
-            final_path = builder.to_pdf(title, output_path)
-        elif fmt == "md":
-            final_path = builder.to_markdown(
-                title, output_path, template_path=template_path
-            )
-        else:  # html
-            final_path = builder.to_html(
-                title, output_path, template_path=template_path
-            )
-
-        self.consent_manager.log_audit(
-            "build_report",
+    def log_audit(self, action: str, target: str) -> None:
+        """Log an audit action with timestamp."""
+        self.audit_log.append(
             {
-                "title": title,
-                "format": fmt,
-                "path": final_path,
-                "template_path": template_path,
-            },
+                "timestamp": datetime.now().isoformat(),
+                "action": action,
+                "target": target,
+                "simulation": self.simulation_mode,
+            }
         )
-        return final_path
-
-    def get_results(self) -> list[dict[str, Any]]:
-        """Return a shallow copy of all results collected during this session."""
-        return list(self.results)
+        self.consent_manager.log_audit(action, target)
 
     def clear_results(self) -> None:
-        """Clear all stored results (useful when starting a new audit)."""
+        """Clear previous audit results."""
         self.results.clear()
-        self.consent_manager.clear_log()
-        self.audit_log.clear()
 
+    def export_audit_log(self, output_path: str = "audit_log.csv") -> str:
+        """Export the audit log to CSV using ConsentManager if possible."""
+        if hasattr(self.consent_manager, "export_audit_log"):
+            return self.consent_manager.export_audit_log(output_path)
+        import csv
 
-if __name__ == "__main__":
-    auditor = Auditor(simulation_mode=True)
-    print("=== WaveBrute Auditor Demo (simulation mode) ===")
-    nets = auditor.scan()
-    print(f"Discovered {len(nets)} networks (simulated).")
-    attack = auditor.simulate_attack("Cafe_Rouge_FreeWiFi")
-    print(f"Simulated attack success: {attack['success']}")
-    if attack.get("password"):
-        print(f"  Password found: {attack['password']}")
-    pmkid = auditor.simulate_pmkid_attack("IoT-Devices")
-    print(f"PMKID simulation success: {pmkid['success']}")
-    wps = auditor.simulate_wps_attack("IoT-Devices")
-    print(f"WPS simulation success: {wps['success']} (PIN: {wps.get('pin')})")
-    preds = auditor.predict_passwords("Cafe_Rouge_FreeWiFi", 6)
-    print(f"Model predictions: {preds}")
-    hc_path = auditor.export_for_hashcat("Cafe_Rouge_FreeWiFi")
-    print(f"Hashcat export written to: {hc_path}")
-    report_path = auditor.build_report()
-    print(f"PDF report written to: {report_path}")
-    md_path = auditor.build_report("Markdown Audit", format="md")
-    print(f"Markdown report written to: {md_path}")
-    html_path = auditor.build_report("HTML Audit", format="html")
-    print(f"HTML report written to: {html_path}")
-    audit_path = auditor.export_audit_log()
-    print(f"Audit log CSV written to: {audit_path}")
-
-    print("\n=== Plugin system demo ===")
-    def demo_mutator(word: str):
-        return [word + "PLUGIN", word.upper() + "2025"]
-    auditor.register_mutator(demo_mutator)
-    attack2 = auditor.simulate_attack("TestNet")
-    print("Custom mutator registered and used.")
-
-    print("\n=== Batch mode demo ===")
-    batch = auditor.batch_audit(
-        ["BatchNet1", "BatchNet2"], max_attempts=500, include_pmkid=False
-    )
-    print(f"Batch produced {len(batch)} results.")
-    print("Demo completed successfully. All operations were simulated.")
+        with open(output_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["timestamp", "action", "target", "simulation"]
+            )
+            writer.writeheader()
+            writer.writerows(self.audit_log)
+        return output_path
