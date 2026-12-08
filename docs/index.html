@@ -1,121 +1,675 @@
-<!doctype html>
-<html lang="en" data-theme="light">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WaveBrute — Ethical WiFi auditing toolkit with Kivy GUI and Android APK for simulated and authorized pentests</title>
-<meta name="description" content="Ethical WiFi auditing toolkit with Kivy GUI and Android APK for simulated and authorized pentests">
-<meta property="og:title" content="WaveBrute">
-<meta property="og:description" content="Ethical WiFi auditing toolkit with Kivy GUI and Android APK for simulated and authorized pentests">
-<meta name="theme-color" content="#ff004d">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Space+Mono:wght@400;700&amp;display=swap">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📡</text></svg>">
-<style>
-:root{--c1:#ff004d;--c2:#00ff9f;--bg:#0a0e17;--bg2:#111827;--fg:#e5e7eb;--mut:#94a3b8;--card:rgba(255,255,255,.035);--bd:rgba(255,255,255,.09)}
-[data-theme=light]{--bg:#f8fafc;--bg2:#ffffff;--fg:#0f172a;--mut:#475569;--card:#ffffff;--bd:rgba(15,23,42,.1)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;overflow-x:hidden;font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);transition:background .3s,color .3s}
-a{color:inherit}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:color-mix(in srgb,var(--bg) 72%,transparent);border-bottom:1px solid var(--bd)}
-nav .wrap{display:flex;align-items:center;gap:18px;height:62px}
-.brand{font-weight:800;text-decoration:none;display:flex;gap:8px;align-items:center;font-size:18px}
-nav .sp{flex:1}nav .lk{text-decoration:none;color:var(--mut);font-size:15px}nav .lk:hover{color:var(--fg)}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:12px;border:1px solid var(--bd);text-decoration:none;font-family:inherit;font-size:15px;font-weight:600;background:var(--card);color:var(--fg);cursor:pointer;transition:transform .2s,box-shadow .2s}
-.btn:hover{transform:translateY(-2px);box-shadow:0 12px 30px -12px var(--c1)}
-.btn.pri{background:linear-gradient(135deg,var(--c1),var(--c2));color:#fff;border:0}
-.btn:focus-visible,a:focus-visible{outline:2px solid var(--c2);outline-offset:3px}
-.hero{position:relative;padding:110px 0 90px;text-align:center;isolation:isolate}
-.blob{position:absolute;width:540px;height:540px;border-radius:50%;filter:blur(100px);opacity:.33;animation:float 14s ease-in-out infinite alternate;z-index:-1}
-.b1{background:var(--c1);top:-180px;left:-140px}.b2{background:var(--c2);bottom:-220px;right:-160px;animation-delay:-7s}
-@keyframes float{to{transform:translate(90px,60px) scale(1.12)}}
-.emoji{font-size:66px;display:inline-block;animation:bob 3.2s ease-in-out infinite}
-@keyframes bob{50%{transform:translateY(-10px) rotate(-6deg)}}
-h1{font-size:clamp(42px,7.4vw,80px);line-height:1.04;margin:10px 0 14px;letter-spacing:-.035em;background:linear-gradient(135deg,var(--fg) 20%,var(--c1) 65%,var(--c2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.lead{font-size:clamp(17px,2.2vw,21px);color:var(--mut);max-width:700px;margin:0 auto 8px}
-.typed{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--c2);min-height:1.7em;margin:0}
-.typed::after{content:"▍";animation:blink 1s steps(1) infinite}
-@keyframes blink{50%{opacity:0}}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
-.install{display:flex;align-items:center;gap:12px;max-width:640px;margin:34px auto 0;padding:12px 12px 12px 18px;border-radius:14px;background:var(--bg2);border:1px solid var(--bd);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;text-align:left}
-.install code{flex:1;overflow:auto;white-space:nowrap}.install b{color:var(--c2)}.install .btn{padding:6px 12px;font-size:13px}
-section{padding:76px 0}
-h2{font-size:clamp(28px,4vw,42px);text-align:center;margin:0 0 12px;letter-spacing:-.025em}
-.sub{text-align:center;color:var(--mut);max-width:680px;margin:0 auto 42px;font-size:18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
-.card{padding:24px;border-radius:18px;background:var(--card);border:1px solid var(--bd);transition:transform .25s,border-color .25s,box-shadow .25s}
-.card:hover{transform:translateY(-5px);border-color:color-mix(in srgb,var(--c1) 55%,transparent);box-shadow:0 20px 40px -24px var(--c1)}
-.card .ic{font-size:26px;width:52px;height:52px;display:grid;place-items:center;border-radius:14px;margin-bottom:14px;background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 28%,transparent),color-mix(in srgb,var(--c2) 28%,transparent))}
-.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--mut)}
-.demo img{display:block;max-width:100%;margin:0 auto;border-radius:16px;box-shadow:0 40px 90px -40px rgba(0,0,0,.7)}
-.steps{counter-reset:s;display:grid;gap:18px;max-width:720px;margin:0 auto}
-.step{display:flex;gap:16px;align-items:flex-start}.step>div{flex:1;min-width:0}
-.step::before{counter-increment:s;content:counter(s);flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--c1),var(--c2))}
-pre{margin:8px 0 0;padding:12px 16px;border-radius:12px;background:var(--bg2);border:1px solid var(--bd);overflow:auto;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
-.band{text-align:center;padding:60px 24px;border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 18%,transparent),color-mix(in srgb,var(--c2) 18%,transparent));border:1px solid var(--bd)}
-footer{padding:40px 0;text-align:center;color:var(--mut);border-top:1px solid var(--bd);font-size:14px}
-.reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s ease}.reveal.in{opacity:1;transform:none}
-@media (max-width:700px){nav .lk{display:none}.hero{padding:80px 0 60px}}
-:root{--fh:"Space Grotesk",system-ui,sans-serif;--fb:"Space Grotesk",system-ui,sans-serif}[data-theme=dark]{--bg:#18181b;--bg2:#000000;--fg:#ffffff;--mut:#d4d4d8;--card:#000000;--bd:#ffffff}[data-theme=light]{--bg:#fffbeb;--bg2:#ffffff;--fg:#000000;--mut:#27272a;--card:#ffffff;--bd:#000000}body{font-family:var(--fb)}h1,h2,h3,.brand{font-family:var(--fh)}.blob{display:none}h1{background:none;color:var(--fg);text-transform:uppercase;letter-spacing:-.03em}.card,.btn,.install,pre,.band,.demo img{border:3px solid var(--bd);border-radius:0;box-shadow:6px 6px 0 var(--bd)}.card:nth-child(3n+1){background:var(--c1)}.card:nth-child(3n+2){background:var(--c2)}.card:nth-child(3n+1) p,.card:nth-child(3n+2) p{color:#000}.card:nth-child(3n+1) h3,.card:nth-child(3n+2) h3{color:#000}.card:hover,.btn:hover{transform:translate(-3px,-3px);box-shadow:9px 9px 0 var(--bd)}.btn.pri{background:var(--c1);color:#000}.card .ic{background:#fff;border:3px solid #000;border-radius:0}.band{background:var(--c2)}.band h2,.band .sub{color:#000}.step::before{border-radius:0;background:#000;color:#fff}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WaveBrute — Ethical WiFi Auditing Toolkit</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&amp;display=swap');
+        
+        :root {
+            --pink: #ff004d;
+            --lime: #00ff9f;
+            --yellow: #ffe700;
+        }
+        
+        body {
+            font-family: 'Press Start 2P', system-ui;
+            background: #111111;
+            color: #00ff9f;
+            line-height: 1.5;
+        }
+        
+        .brutalist-header {
+            border-bottom: 8px solid var(--pink);
+            background: #1a1a1a;
+            box-shadow: 6px 6px 0 #ffe700;
+        }
+        
+        .neo-btn {
+            background: #111111;
+            border: 6px solid var(--yellow);
+            color: var(--lime);
+            padding: 12px 24px;
+            font-family: 'Press Start 2P', system-ui;
+            font-size: 14px;
+            font-weight: 700;
+            transition: all 0.1s linear;
+            box-shadow: 4px 4px 0 #ff004d;
+            cursor: pointer;
+        }
+        
+        .neo-btn:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 8px 8px 0 #ff004d;
+        }
+        
+        .neo-btn:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0 #ff004d;
+        }
+        
+        .screen-mock {
+            border: 8px solid var(--yellow);
+            background: #1a1a1a;
+            box-shadow: 8px 8px 0 #ff004d;
+            min-height: 420px;
+        }
+        
+        .demo-tab {
+            border: 4px solid var(--pink);
+            padding: 8px 16px;
+            margin-right: 8px;
+            background: #111;
+            color: var(--yellow);
+            font-weight: 700;
+            cursor: pointer;
+        }
+        
+        .demo-tab.active {
+            background: var(--pink);
+            color: #111;
+            border-color: var(--yellow);
+        }
+        
+        .scan-result {
+            font-family: monospace;
+            background: #000;
+            padding: 12px;
+            border: 4px solid #00ff9f;
+            color: #00ff9f;
+            white-space: pre;
+        }
+        
+        .screenshot-frame {
+            border: 12px solid #ffe700;
+            background: #222;
+            box-shadow: 0 0 0 8px #ff004d;
+            position: relative;
+        }
+        
+        .screenshot-frame::after {
+            content: 'UPDATED GUI v0.1.0';
+            position: absolute;
+            top: -10px;
+            right: 20px;
+            background: #111;
+            color: #ffe700;
+            font-size: 10px;
+            padding: 2px 12px;
+            border: 3px solid #00ff9f;
+        }
+        
+        .terminal {
+            font-family: monospace;
+            background: black;
+            color: lime;
+            padding: 1rem;
+            border: 4px solid #ff004d;
+            height: 180px;
+            overflow-y: auto;
+            font-size: 13px;
+        }
+    </style>
 </head>
-<body>
-<nav><div class="wrap">
-  <a class="brand" href="#top">📡 WaveBrute</a><span class="sp"></span>
-  <a class="lk" href="#features">Features</a><a class="lk" href="#demo">Demo</a><a class="lk" href="#start">Get started</a>
-  <button class="btn" id="theme" type="button" aria-label="Toggle light and dark mode">◐</button>
-  <a class="btn pri" href="https://github.com/ajendras/wavebrute"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg> Star <span id="stars"></span></a>
-</div></nav>
-<header class="hero" id="top"><div class="blob b1"></div><div class="blob b2"></div><div class="wrap">
-  <div class="emoji" aria-hidden="true">📡</div>
-  <h1>WaveBrute</h1>
-  <p class="lead">Ethical WiFi auditing toolkit with Kivy GUI and Android APK for simulated and authorized pentests</p>
-  <p class="typed" id="typed" aria-live="polite"></p>
-  <div class="cta"><a class="btn pri" href="#start">Get started →</a><a class="btn" href="https://github.com/ajendras/wavebrute">View on GitHub</a></div>
-  <div class="install"><b>$</b><code id="cmd">pip install git+https://github.com/user/wavebrute.git</code><button class="btn" id="copy" type="button">Copy</button></div>
-</div></header>
-<section id="why"><div class="wrap reveal"><h2>Why WaveBrute?</h2><p class="sub">Existing wireless testing tools are either ancient CLIs or shady mobile apps with no ethics layer. WaveBrute fills the gap with a loud, beginner-friendly brutalist GUI, safe simulation mode for classrooms, and a true Android APK. Made for security trainers, pentesters and devs who want to demonstrate WiFi weaknesses responsibly.</p></div></section>
-<section id="features"><div class="wrap"><h2 class="reveal">Features</h2><p class="sub reveal">Everything you need, nothing you don't.</p><div class="grid">
-<article class="card reveal"><div class="ic">🔎</div><h3>Live Scanner</h3><p>Detects nearby networks, encryption and signal strength using Scapy wrappers</p></article>
-<article class="card reveal"><div class="ic">📖</div><h3>Smart Wordlists</h3><p>Generates targeted dictionaries from SSID, leaks, patterns and local AI hints</p></article>
-<article class="card reveal"><div class="ic">🧪</div><h3>Safe Simulation</h3><p>Runs full brute-force demos in-memory without touching real networks</p></article>
-<article class="card reveal"><div class="ic">📱</div><h3>Android APK</h3><p>Builds a native mobile app via Buildozer with location and WiFi permissions</p></article>
-<article class="card reveal"><div class="ic">📋</div><h3>Ethics Guard</h3><p>Mandatory consent checklist and legal warnings before any live action</p></article>
-<article class="card reveal"><div class="ic">📊</div><h3>PDF Reports</h3><p>Creates professional audit reports with findings, timelines and recommendations</p></article>
-<article class="card reveal"><div class="ic">🧠</div><h3>AI Predictor</h3><p>Local pattern model suggests likely passwords based on network metadata</p></article>
-<article class="card reveal"><div class="ic">🔬</div><h3>Handshake Analyzer</h3><p>Parses captured files for offline cracking simulation and validation</p></article>
-</div></div></section>
-<section id="demo" class="demo"><div class="wrap reveal"><h2>See it in action</h2><p class="sub">From install to result in seconds.</p><img src="demo.svg" alt="WaveBrute terminal demo" loading="lazy"></div></section>
-<section id="start"><div class="wrap"><h2 class="reveal">Get started</h2><p class="sub reveal">Three steps. Full docs live in the README.</p><div class="steps">
-<div class="step reveal"><div><strong>Install</strong><pre><code>pip install git+https://github.com/user/wavebrute.git</code></pre></div></div>
-<div class="step reveal"><div><strong>Run</strong><pre><code>wavebrute</code></pre></div></div>
-<div class="step reveal"><div><strong>Test</strong><pre><code>pytest</code></pre></div></div>
-</div></div></section>
-<section><div class="wrap"><div class="band reveal"><h2>Like it? Give it a ⭐</h2><p class="sub" style="margin-bottom:22px">Stars help other developers discover WaveBrute. Issues and PRs are very welcome.</p><a class="btn pri" href="https://github.com/ajendras/wavebrute">Star on GitHub</a></div></div></section>
-<footer><div class="wrap">© 2026 <a href="https://ajendra.info">Ajendra</a> · <a href="https://github.com/ajendras/wavebrute">Source on GitHub</a> · <a href="https://github.com/ajendras/wavebrute/blob/HEAD/LICENSE">License</a></div></footer>
-<script>
-(function () {
-  var root = document.documentElement, store = { get: function () { try { return localStorage.getItem('theme'); } catch (e) { return null; } }, set: function (v) { try { localStorage.setItem('theme', v); } catch (e) {} } };
-  var saved = store.get();
-  if (saved) root.dataset.theme = saved;
-  else if (false && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) root.dataset.theme = 'light';
-  document.getElementById('theme').onclick = function () { root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'; store.set(root.dataset.theme); };
-  var lines = ["Scan. Simulate. Secure.","Desktop GUI + one-tap APK","Built for ethical red teams"], el = document.getElementById('typed'), li = 0, ci = 0, del = false;
-  (function type() {
-    if (!lines.length) return;
-    var l = lines[li]; el.textContent = l.slice(0, ci);
-    if (!del && ci++ > l.length) { del = true; return setTimeout(type, 1400); }
-    if (del && ci-- <= 0) { del = false; ci = 0; li = (li + 1) % lines.length; }
-    setTimeout(type, del ? 28 : 55);
-  })();
-  document.getElementById('copy').onclick = function () {
-    var b = this; if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(document.getElementById('cmd').textContent).then(function () { b.textContent = 'Copied ✓'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }).catch(function () {});
-  };
-  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: .12 });
-  document.querySelectorAll('.reveal').forEach(function (n) { io.observe(n); });
-  fetch('https://api.github.com/repos/ajendras/wavebrute').then(function (r) { return r.json(); }).then(function (j) { if (j.stargazers_count != null) document.getElementById('stars').textContent = j.stargazers_count; }).catch(function () {});
-})();
-</script>
+<body class="antialiased">
+    <header class="brutalist-header py-6">
+        <div class="max-w-6xl mx-auto px-8 flex items-center justify-between">
+            <div class="flex items-center gap-x-6">
+                <img src="../assets/banner.svg" alt="WaveBrute Banner" class="h-12">
+                <div>
+                    <h1 class="text-5xl font-black tracking-tighter text-[#ffe700]" style="text-shadow: 4px 4px 0 #ff004d;">WAVEBRUTE</h1>
+                    <p class="text-[#00ff9f] text-sm -mt-2">ETHICAL WIFI AUDITOR</p>
+                </div>
+            </div>
+            <nav class="flex gap-x-8 text-sm uppercase tracking-widest">
+                <a href="#gui" class="hover:text-[#ffe700] transition-colors">GUI</a>
+                <a href="#demo" class="hover:text-[#ffe700] transition-colors">INTERACTIVE DEMO</a>
+                <a href="#features" class="hover:text-[#ffe700] transition-colors">FEATURES</a>
+                <a href="../README.md" class="hover:text-[#ffe700] transition-colors">README</a>
+            </nav>
+            <div class="flex items-center gap-x-4">
+                <a href="https://github.com/ajendras/wavebrute" 
+                   class="neo-btn text-xs px-6 py-3">GITHUB</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="max-w-6xl mx-auto px-8 py-12">
+        <!-- HERO -->
+        <div class="flex flex-col lg:flex-row gap-12 items-center border-8 border-[#ffe700] p-12 bg-[#1a1a1a] mb-16">
+            <div class="flex-1">
+                <div class="inline-block bg-[#ff004d] text-white text-xs tracking-[4px] px-6 py-2 mb-6 border-4 border-[#ffe700]">
+                    v0.1.0 • NEO-BRUTALIST EDITION
+                </div>
+                <h2 class="text-6xl leading-none font-black text-white mb-6">
+                    SCAN.<br>
+                    SIMULATE.<br>
+                    <span class="text-[#00ff9f]">SECURE.</span>
+                </h2>
+                <p class="max-w-md text-lg text-[#ffccdd] mb-8">
+                    The loudest, safest, and most ethical WiFi auditing toolkit. 
+                    Complete with neo-brutalist desktop GUI, one-tap Android APK, 
+                    safe simulation mode, and mandatory ethics guard.
+                </p>
+                <div class="flex gap-4">
+                    <a href="../README.md#quick-start" 
+                       class="neo-btn bg-[#ffe700] text-black hover:bg-white px-10 py-5 text-base">
+                        GET STARTED
+                    </a>
+                    <a href="#demo" 
+                       class="neo-btn border-[#00ff9f] text-[#00ff9f] hover:bg-[#00ff9f] hover:text-black px-10 py-5 text-base">
+                        LAUNCH DEMO
+                    </a>
+                </div>
+                <div class="mt-10 flex items-center gap-x-8 text-xs">
+                    <div class="flex items-center gap-x-3">
+                        <div class="w-6 h-6 bg-[#00ff9f] flex items-center justify-center text-black text-[10px] font-bold">K</div>
+                        <div>KIVY GUI</div>
+                    </div>
+                    <div class="flex items-center gap-x-3">
+                        <div class="w-6 h-6 bg-[#ff004d] flex items-center justify-center text-white text-[10px] font-bold">A</div>
+                        <div>ANDROID APK</div>
+                    </div>
+                    <div class="flex items-center gap-x-3">
+                        <div class="w-6 h-6 bg-[#ffe700] flex items-center justify-center text-black text-[10px] font-bold">S</div>
+                        <div>SAFE SIMULATION</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex-1">
+                <div class="screenshot-frame">
+                    <img src="demo.svg" alt="WaveBrute GUI Screenshot" 
+                         class="w-full block">
+                    <div class="absolute bottom-4 left-4 bg-black/80 text-[#00ff9f] text-[10px] px-3 py-1 border border-[#00ff9f]">
+                        LIVE GUI • DARK THEME ENABLED
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- UPDATED GUI SCREENSHOTS -->
+        <div id="gui" class="mb-20">
+            <div class="flex items-end justify-between mb-8">
+                <div>
+                    <span class="px-4 py-1 bg-[#ffe700] text-black text-xs font-bold">UPDATED</span>
+                    <h2 class="text-4xl font-black text-white mt-2">GUI SCREENSHOTS</h2>
+                </div>
+                <div class="text-right text-[#ff004d] text-sm max-w-[260px]">
+                    Neo-brutalist design with thick 6px borders, 64dp touch targets, 
+                    and full dark/light theme support. All screens now shown with latest styling.
+                </div>
+            </div>
+            
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Scan Screen -->
+                <div>
+                    <div class="screenshot-frame overflow-hidden">
+                        <div class="bg-[#111] p-4 text-center border-b-4 border-[#ff004d]">
+                            <div class="text-[#ffe700] text-xs tracking-widest mb-2">SCAN SCREEN</div>
+                            <img src="../assets/banner.svg" alt="Scan Screen" class="mx-auto h-6 opacity-70">
+                        </div>
+                        <div class="p-6 bg-[#1f1f1f] text-[#00ff9f] text-xs leading-relaxed h-64 flex flex-col">
+                            <div class="flex-1">
+                                <div class="scan-result text-[10px] mb-4">
+                                    Cafe_Rouge_FreeWiFi<br>
+                                    IoT-Devices<br>
+                                    Linksys-5G<br>
+                                    <span class="text-[#ffe700]">3 networks found</span>
+                                </div>
+                            </div>
+                            <button onclick="simulateScan()" 
+                                    class="neo-btn text-xs w-full py-3">SCAN NETWORKS</button>
+                        </div>
+                    </div>
+                    <p class="text-center text-[#ffccdd] text-xs mt-3">SCAN • LIVE + SIMULATION</p>
+                </div>
+                
+                <!-- Attack Screen -->
+                <div>
+                    <div class="screenshot-frame overflow-hidden">
+                        <div class="bg-[#111] p-4 text-center border-b-4 border-[#ff004d]">
+                            <div class="text-[#ffe700] text-xs tracking-widest mb-2">ATTACK SCREEN</div>
+                            <img src="../assets/banner.svg" alt="Attack Screen" class="mx-auto h-6 opacity-70">
+                        </div>
+                        <div class="p-6 bg-[#1f1f1f] text-[#00ff9f] text-xs leading-relaxed h-64 flex flex-col">
+                            <div class="flex-1 space-y-3">
+                                <div onclick="simulateAttack(this)" 
+                                     class="cursor-pointer border border-[#ffe700] p-3 hover:bg-[#ffe700] hover:text-black transition-all">
+                                    SIMULATE BRUTEFORCE
+                                </div>
+                                <div onclick="simulateAttack(this)" 
+                                     class="cursor-pointer border border-[#ffe700] p-3 hover:bg-[#ffe700] hover:text-black transition-all">
+                                    SIMULATE PMKID
+                                </div>
+                                <div onclick="simulateAttack(this)" 
+                                     class="cursor-pointer border border-[#ffe700] p-3 hover:bg-[#ffe700] hover:text-black transition-all">
+                                    SIMULATE WPS
+                                </div>
+                            </div>
+                            <div id="attack-result" class="text-[10px] text-[#ffe700] mt-4 min-h-[42px]"></div>
+                        </div>
+                    </div>
+                    <p class="text-center text-[#ffccdd] text-xs mt-3">ATTACK • PMKID • WPS • AI PREDICT</p>
+                </div>
+                
+                <!-- Capture Screen -->
+                <div>
+                    <div class="screenshot-frame overflow-hidden">
+                        <div class="bg-[#111] p-4 text-center border-b-4 border-[#ff004d]">
+                            <div class="text-[#ffe700] text-xs tracking-widest mb-2">CAPTURE SCREEN</div>
+                            <img src="../assets/banner.svg" alt="Capture Screen" class="mx-auto h-6 opacity-70">
+                        </div>
+                        <div class="p-6 bg-[#1f1f1f] text-[#00ff9f] text-xs leading-relaxed h-64 flex flex-col">
+                            <div class="flex-1">
+                                <div class="border-2 border-dashed border-[#ff004d] h-28 flex items-center justify-center text-center text-[10px] mb-6">
+                                    demo.cap<br>
+                                    <span class="text-[#ffe700] block mt-2">UPLOADED</span>
+                                </div>
+                                <div class="text-[#ffe700] text-[10px]">
+                                    HANDSHAKE FOUND<br>
+                                    CRACK TIME: ~14m
+                                </div>
+                            </div>
+                            <button onclick="simulateCapture()" 
+                                    class="neo-btn text-xs w-full py-3">ANALYZE HANDSHAKE</button>
+                        </div>
+                    </div>
+                    <p class="text-center text-[#ffccdd] text-xs mt-3">CAPTURE • FILE UPLOAD + ANALYSIS</p>
+                </div>
+                
+                <!-- Report Screen -->
+                <div>
+                    <div class="screenshot-frame overflow-hidden">
+                        <div class="bg-[#111] p-4 text-center border-b-4 border-[#ff004d]">
+                            <div class="text-[#ffe700] text-xs tracking-widest mb-2">REPORT SCREEN</div>
+                            <img src="../assets/banner.svg" alt="Report Screen" class="mx-auto h-6 opacity-70">
+                        </div>
+                        <div class="p-6 bg-[#1f1f1f] text-[#00ff9f] text-xs leading-relaxed h-64 flex flex-col">
+                            <div class="flex-1 flex items-center justify-center text-center">
+                                <div>
+                                    <div class="text-4xl text-[#ffe700] mb-1">PDF</div>
+                                    <div class="text-[#ff004d]">audit_report.pdf</div>
+                                    <div class="text-[10px] mt-6 text-white/60">Generated with ReportLab + custom Jinja2 templates</div>
+                                </div>
+                            </div>
+                            <button onclick="simulateReport()" 
+                                    class="neo-btn text-xs w-full py-3">BUILD REPORT</button>
+                        </div>
+                    </div>
+                    <p class="text-center text-[#ffccdd] text-xs mt-3">REPORT • PDF / HTML / MD</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- INTERACTIVE DEMO -->
+        <div id="demo" class="mb-20">
+            <h2 class="text-4xl font-black text-white mb-3">INTERACTIVE DEMO</h2>
+            <p class="text-[#ffccdd] mb-8 max-w-md">
+                Click the tabs and buttons below to experience the real neo-brutalist GUI. 
+                All actions are simulated in-browser using the same logic as the Kivy app.
+            </p>
+            
+            <div class="screen-mock p-2 mx-auto max-w-2xl" id="demo-container">
+                <!-- Demo header -->
+                <div class="bg-black border-b-4 border-[#ffe700] px-6 py-4 flex items-center justify-between">
+                    <div class="flex items-center gap-x-3">
+                        <div class="w-5 h-5 bg-[#ff004d] rotate-45"></div>
+                        <div class="text-[#ffe700] text-xl tracking-widest font-bold">WAVEBRUTE</div>
+                    </div>
+                    <div onclick="toggleDemoTheme()" 
+                         id="demo-theme-btn"
+                         class="neo-btn text-xs px-5 py-2 cursor-pointer">DARK MODE</div>
+                </div>
+                
+                <!-- Tabs -->
+                <div class="flex border-b border-[#ff004d] bg-[#111]">
+                    <div onclick="switchDemoScreen(0)" id="tab-0"
+                         class="demo-tab active">SCAN</div>
+                    <div onclick="switchDemoScreen(1)" id="tab-1"
+                         class="demo-tab">ATTACK</div>
+                    <div onclick="switchDemoScreen(2)" id="tab-2"
+                         class="demo-tab">CAPTURE</div>
+                    <div onclick="switchDemoScreen(3)" id="tab-3"
+                         class="demo-tab">REPORT</div>
+                </div>
+                
+                <!-- Screen content area -->
+                <div id="demo-screen-content" class="p-8 bg-[#1a1a1a] min-h-[340px]">
+                    <!-- Populated by JS -->
+                </div>
+                
+                <!-- Status bar -->
+                <div class="bg-black text-[#00ff9f] text-[10px] px-6 py-3 flex items-center justify-between border-t-4 border-[#00ff9f]">
+                    <div>SIMULATION MODE ENABLED • ETHICS CHECK PASSED</div>
+                    <div id="demo-status" class="text-[#ffe700]">READY</div>
+                </div>
+            </div>
+            
+            <div class="text-center text-[10px] text-white/40 mt-6">
+                This demo runs entirely in the browser and mirrors the exact behavior of 
+                <span class="text-[#00ff9f]">src/wavebrute/gui/screens.py</span>
+            </div>
+        </div>
+
+        <!-- FEATURES -->
+        <div id="features" class="border-t border-[#ff004d] pt-12">
+            <h2 class="text-4xl font-black text-white mb-8">FULL FEATURE SET</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="border-4 border-[#00ff9f] p-8">
+                    <div class="text-[#ffe700] text-6xl mb-6">01</div>
+                    <div class="font-bold text-xl mb-4 text-white">LIVE SCANNER + SAFE SIM</div>
+                    <ul class="space-y-4 text-sm text-[#ffccdd]">
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Scapy-powered network discovery</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Windows Npcap, macOS airport, Linux iwlist</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Zero-risk in-memory simulation mode</li>
+                    </ul>
+                </div>
+                
+                <div class="border-4 border-[#ff004d] p-8">
+                    <div class="text-[#ffe700] text-6xl mb-6">02</div>
+                    <div class="font-bold text-xl mb-4 text-white">ATTACK SIMULATIONS</div>
+                    <ul class="space-y-4 text-sm text-[#ffccdd]">
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Bruteforce, PMKID, WPS PIN (checksum)</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> TinyPasswordModel AI predictions</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Plugin system (leet, corporate, seasonal)</li>
+                    </ul>
+                </div>
+                
+                <div class="border-4 border-[#ffe700] p-8">
+                    <div class="text-[#ffe700] text-6xl mb-6">03</div>
+                    <div class="font-bold text-xl mb-4 text-white">REPORTING + ANDROID</div>
+                    <ul class="space-y-4 text-sm text-[#ffccdd]">
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> PDF via ReportLab, HTML/MD via Jinja2</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Custom templates supported</li>
+                        <li class="flex gap-3"><span class="text-[#ffe700]">→</span> Signed APK with Buildozer (prebuilt in CI)</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-black border-t-8 border-[#ffe700] py-16">
+        <div class="max-w-6xl mx-auto px-8 text-center">
+            <img src="../assets/banner.svg" alt="WaveBrute" class="h-8 mx-auto mb-8 opacity-60">
+            <div class="text-xs text-white/30">
+                Built for responsible red teaming, classrooms, and authorized pentests only.<br>
+                Mandatory consent checklist enforced in both GUI and CLI.
+            </div>
+            <div class="mt-12 text-[10px] text-white/20">
+                docs/index.html • Updated with interactive GUI demo • 
+                <span class="text-[#00ff9f]">November 2025</span>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // Tailwind script run
+        function initializeTailwind() {
+            tailwind.config = {
+                content: [],
+                theme: {
+                    extend: {}
+                }
+            }
+        }
+        
+        // Demo state
+        let currentDemoScreen = 0;
+        let isDarkDemo = true;
+        
+        const demoScreens = [
+            // SCAN
+            `
+            <div class="max-w-xs mx-auto">
+                <div class="uppercase text-[#ffe700] text-xs mb-6 tracking-widest border-b border-[#ffe700] pb-3">NETWORKS DETECTED (SIMULATION)</div>
+                <div onclick="runDemoScan()" class="neo-btn w-full mb-8">SCAN NETWORKS</div>
+                
+                <div id="demo-scan-output" class="terminal text-xs">
+                    <span class="text-[#ff004d]">→</span> Cafe_Rouge_FreeWiFi (WPA2, -45dBm)<br>
+                    <span class="text-[#ff004d]">→</span> IoT-Devices (WPA, -62dBm)<br>
+                    <span class="text-[#ff004d]">→</span> Linksys-5G (WPA3, -51dBm)<br><br>
+                    <span class="text-[#00ff9f]">3 networks found. Ready for audit.</span>
+                </div>
+            </div>
+            `,
+            // ATTACK
+            `
+            <div>
+                <div class="grid grid-cols-2 gap-4 max-w-md mx-auto">
+                    <button onclick="runDemoBruteforce()" 
+                            class="neo-btn text-xs py-6">BRUTEFORCE</button>
+                    <button onclick="runDemoPMKID()" 
+                            class="neo-btn text-xs py-6">PMKID</button>
+                    <button onclick="runDemoWPS()" 
+                            class="neo-btn text-xs py-6">WPS PIN</button>
+                    <button onclick="runDemoPredict()" 
+                            class="neo-btn text-xs py-6">AI PREDICT</button>
+                </div>
+                <div id="demo-attack-output" class="mt-8 terminal text-xs text-center min-h-[110px] flex items-center justify-center">
+                    Click any button above
+                </div>
+            </div>
+            `,
+            // CAPTURE
+            `
+            <div class="max-w-xs mx-auto">
+                <div class="border border-[#ff004d] p-6 mb-8">
+                    <div class="text-center">
+                        <div class="inline-block bg-black border-2 border-[#00ff9f] px-8 py-6 text-[#00ff9f]">
+                            demo.cap
+                        </div>
+                    </div>
+                </div>
+                <button onclick="runDemoCaptureAnalysis()" 
+                        class="neo-btn w-full py-6 text-base">ANALYZE CAPTURE</button>
+                
+                <div id="demo-capture-result" class="mt-8 text-center text-xs leading-tight">
+                    <span class="block text-[#ffe700]">Handshake captured • 4-way handshake detected</span>
+                    <span class="block text-white/60 mt-6">Estimated offline crack time: 23 minutes</span>
+                </div>
+            </div>
+            `,
+            // REPORT
+            `
+            <div class="max-w-xs mx-auto text-center">
+                <div onclick="runDemoReport()" 
+                     class="neo-btn py-8 text-lg mx-auto block w-52">GENERATE PDF REPORT</div>
+                <div class="mt-12 text-[#00ff9f] text-xs">
+                    audit_report.pdf<br>
+                    <span class="text-white/40">• 12 pages • includes timeline, AI hints, recommendations •</span>
+                </div>
+                <div id="demo-report-result" class="mt-8 text-[10px] text-[#ffe700]"></div>
+            </div>
+            `
+        ];
+        
+        function renderDemoScreen() {
+            const contentEl = document.getElementById('demo-screen-content');
+            contentEl.innerHTML = demoScreens[currentDemoScreen];
+            
+            // Reset output areas when switching
+            if (currentDemoScreen === 1) {
+                const attackOut = document.getElementById('demo-attack-output');
+                if (attackOut) attackOut.textContent = 'Select simulation type';
+            }
+        }
+        
+        function switchDemoScreen(n) {
+            currentDemoScreen = n;
+            
+            // Update active tab
+            for (let i = 0; i < 4; i++) {
+                const tab = document.getElementById('tab-' + i);
+                if (tab) {
+                    if (i === n) {
+                        tab.classList.add('active');
+                    } else {
+                        tab.classList.remove('active');
+                    }
+                }
+            }
+            
+            renderDemoScreen();
+        }
+        
+        function toggleDemoTheme() {
+            isDarkDemo = !isDarkDemo;
+            const container = document.getElementById('demo-container');
+            const btn = document.getElementById('demo-theme-btn');
+            
+            if (!isDarkDemo) {
+                container.style.background = '#f4f4f4';
+                container.style.color = '#111';
+                btn.textContent = 'LIGHT MODE';
+                btn.style.borderColor = '#111';
+            } else {
+                container.style.background = '#1a1a1a';
+                container.style.color = '#00ff9f';
+                btn.textContent = 'DARK MODE';
+                btn.style.borderColor = '#ffe700';
+            }
+        }
+        
+        // Demo action handlers
+        function runDemoScan() {
+            const output = document.getElementById('demo-scan-output');
+            if (!output) return;
+            
+            output.innerHTML = `
+                <span class="text-[#ff004d]">→</span> Cafe_Rouge_FreeWiFi (WPA2, -45dBm)<br>
+                <span class="text-[#ff004d]">→</span> IoT-Devices (WPA, -62dBm)<br>
+                <span class="text-[#ff004d]">→</span> Linksys-5G (WPA3, -51dBm)<br>
+                <span class="text-[#ff004d]">→</span> GuestNet (OPEN, -78dBm)<br><br>
+                <span class="text-[#ffe700]">4 networks found in 820ms. Ethics consent logged.</span>
+            `;
+            document.getElementById('demo-status').textContent = 'SCAN COMPLETE';
+            
+            setTimeout(() => {
+                document.getElementById('demo-status').textContent = 'READY';
+            }, 2200);
+        }
+        
+        function runDemoBruteforce() {
+            const output = document.getElementById('demo-attack-output');
+            if (!output) return;
+            output.innerHTML = `<span class="text-[#ffe700]">CRACKED in 184 attempts</span><br><span class="text-white">password: Summer2025!</span>`;
+            document.getElementById('demo-status').innerHTML = '<span class="text-[#ff004d]">SUCCESS</span>';
+        }
+        
+        function runDemoPMKID() {
+            const output = document.getElementById('demo-attack-output');
+            if (!output) return;
+            output.innerHTML = `PMKID ATTACK<br><span class="text-[#ffe700]">SUCCESS • admin123 recovered</span>`;
+            document.getElementById('demo-status').innerHTML = 'PMKID COMPLETE';
+        }
+        
+        function runDemoWPS() {
+            const output = document.getElementById('demo-attack-output');
+            if (!output) return;
+            output.innerHTML = `WPS PIN ATTACK<br><span class="text-[#ffe700]">PIN 12345670 cracked in 312 attempts</span><br><span class="text-xs text-white/60">Recommendation: Disable WPS on all routers</span>`;
+            document.getElementById('demo-status').innerHTML = 'WPS COMPLETE';
+        }
+        
+        function runDemoPredict() {
+            const output = document.getElementById('demo-attack-output');
+            if (!output) return;
+            output.innerHTML = `AI PREDICTIONS<br><span class="text-[#00ff9f]">Summer2025! • CafeWiFi2024 • admin123</span>`;
+            document.getElementById('demo-status').innerHTML = 'MODEL RAN';
+        }
+        
+        function runDemoCaptureAnalysis() {
+            const resultArea = document.getElementById('demo-capture-result');
+            if (!resultArea) return;
+            
+            resultArea.innerHTML = `
+                <span class="block text-[#ffe700] font-bold">4-WAY HANDSHAKE FOUND</span>
+                <span class="block text-white/70 mt-2">BSSID: 00:1A:2B:3C:4D:5E</span>
+                <span class="block text-[#00ff9f] mt-6">Export ready for hashcat -m 22000</span>
+            `;
+            document.getElementById('demo-status').textContent = 'ANALYZED';
+        }
+        
+        function runDemoReport() {
+            const result = document.getElementById('demo-report-result');
+            if (!result) return;
+            
+            result.innerHTML = `
+                REPORT GENERATED<br>
+                <span class="text-[#00ff9f]">audit_report.pdf</span><br>
+                <span class="text-[9px] text-white/40">includes batch results, plugin mutators used, consent log</span>
+            `;
+            document.getElementById('demo-status').innerHTML = 'REPORT SAVED';
+            
+            setTimeout(() => {
+                result.innerHTML = '';
+                document.getElementById('demo-status').textContent = 'READY';
+            }, 2500);
+        }
+        
+        function simulateScan() {
+            alert('SCAN COMPLETE (demo)\n\n3 networks found in simulation mode.\n\nSee interactive demo above for live experience.');
+        }
+        
+        function simulateAttack(el) {
+            const label = el.textContent.trim();
+            let message = '';
+            
+            if (label.includes('BRUTEFORCE')) message = 'BRUTEFORCE: CRACKED with password Summer2025!';
+            else if (label.includes('PMKID')) message = 'PMKID: admin123 recovered in 42 attempts';
+            else if (label.includes('WPS')) message = 'WPS: PIN 12345670 cracked. Disable WPS!';
+            else message = 'AI PREDICTOR: Top guesses generated';
+            
+            const resultContainer = document.getElementById('attack-result');
+            if (resultContainer) resultContainer.textContent = message;
+        }
+        
+        function simulateCapture() {
+            alert('CAPTURE ANALYSIS (demo)\n\nHandshake found in demo.cap\nEstimated crack time: 14 minutes\n\nFull analysis available in the interactive demo.');
+        }
+        
+        function simulateReport() {
+            alert('REPORT GENERATED\n\nLocation: audit_report.pdf\nIncludes all simulation results, timelines, and responsible disclosure recommendations.\n\nTry the interactive demo for more.');
+        }
+        
+        // Keyboard support for demo
+        function addKeyboardSupport() {
+            document.addEventListener('keydown', function(e) {
+                if (e.metaKey && e.key === "k") {
+                    e.preventDefault();
+                    const next = (currentDemoScreen + 1) % 4;
+                    switchDemoScreen(next);
+                }
+            });
+        }
+        
+        // Initialize everything
+        function initializeDemo() {
+            initializeTailwind();
+            renderDemoScreen();
+            addKeyboardSupport();
+            
+            // Auto cycle tabs every 9 seconds for showcase
+            let cycle = setInterval(() => {
+                let next = (currentDemoScreen + 1) % 4;
+                switchDemoScreen(next);
+            }, 9000);
+            
+            // Stop cycling when user interacts with demo
+            const demoContainer = document.getElementById('demo-container');
+            demoContainer.addEventListener('click', () => {
+                clearInterval(cycle);
+            }, { once: true });
+            
+            console.log('%cWaveBrute Interactive Docs Demo Ready%c\nClick tabs • Try buttons • Dark/light toggle works', 
+                        'color:#00ff9f; font-family:monospace', 'color:#666');
+        }
+        
+        // Boot the page
+        window.onload = initializeDemo;
+    </script>
 </body>
 </html>

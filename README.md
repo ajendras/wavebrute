@@ -417,7 +417,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Enhance ConsentManager to support exporting timestamped audit logs as CSV
 - [x] Implement configurable report templates allowing users to supply custom Jinja2 files
 - [x] Add progress indicators and ETA to CLI batch and long-running simulation commands
-- [ ] Improve docs/index.html with updated GUI screenshots and interactive demo embed
+- [x] Improve docs/index.html with updated GUI screenshots and interactive demo embed
 
 > 🤖 This roadmap is worked through continuously — ideas and PRs welcome!
 <!-- roadmap:end -->
