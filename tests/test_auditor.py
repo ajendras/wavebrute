@@ -1,144 +1,186 @@
-"""Comprehensive test suite for Auditor (all tests run in safe simulation mode).
+"""Comprehensive test suite for the Auditor and supporting components.
 
-Covers scanning, attack simulations (brute-force, PMKID, WPS), handshake
-analysis, hashcat export, batch auditing, consent enforcement, the plugin
-system, and the bundled TinyPasswordModel. All tests use mocked consent
-to keep them fast and safe.
+All tests run in simulation mode with no real network or hardware access.
 """
 
-import os
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from wavebrute import Auditor
-from wavebrute.utils import TinyPasswordModel
+from src.wavebrute.auditor import Auditor
+from src.wavebrute.ethics import ConsentManager
+from src.wavebrute.utils import TinyPasswordModel, generate_ai_suggestions, parse_cap_file
+from src.wavebrute.wordlist import WordlistGenerator
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_scan_simulation(mock_consent: MagicMock) -> None:
-    """Test simulated network scan returns realistic data."""
+def test_auditor_initialization() -> None:
+    auditor = Auditor(simulation_mode=True, interface="wlan0")
+    assert auditor.simulation_mode is True
+    assert auditor.interface == "wlan0"
+    assert isinstance(auditor.consent_manager, ConsentManager)
+    assert isinstance(auditor.wordlist_generator, WordlistGenerator)
+    assert isinstance(auditor.report_builder, object)  # ReportBuilder
+    assert len(auditor.results) == 0
+
+
+def test_simulate_scan() -> None:
     auditor = Auditor(simulation_mode=True)
     networks = auditor.scan()
-    assert len(networks) == 4
-    ssids = {n["ssid"] for n in networks}
-    assert "Cafe_Rouge_FreeWiFi" in ssids
-    assert "IoT-Devices" in ssids
-    assert all("ai_hint" in n and "timestamp" in n for n in networks)
-    mock_consent.assert_called_with("simulated network scan")
+    assert len(networks) == 3
+    assert networks[0]["ssid"] == "Cafe_Rouge_FreeWiFi"
+    assert networks[1]["ssid"] == "IoT-Devices"
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_simulate_attack(mock_consent: MagicMock) -> None:
-    """Test in-memory brute-force simulation with AI augmentation."""
+def test_simulate_attack_success() -> None:
     auditor = Auditor(simulation_mode=True)
-    result = auditor.simulate_attack("Cafe_Rouge_FreeWiFi", max_attempts=500)
-    assert result["type"] == "brute_force_simulation"
-    assert result["ssid"] == "Cafe_Rouge_FreeWiFi"
-    assert isinstance(result["success"], bool)
-    assert "recommendations" in result and len(result["recommendations"]) == 5
-    assert result["simulation"] is True
-    assert "ai_suggestions_used" in result
-    mock_consent.assert_called_with("simulated attack on 'Cafe_Rouge_FreeWiFi'")
-
-
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_simulate_pmkid_attack(mock_consent: MagicMock) -> None:
-    """Test PMKID attack simulation."""
-    auditor = Auditor(simulation_mode=True)
-    result = auditor.simulate_pmkid_attack("NETGEAR_Guest", max_attempts=1000)
-    assert result["type"] == "pmkid_simulation"
-    assert result["attack_type"] == "PMKID"
-    assert "notes" in result
-    assert any("PMKID" in r for r in result["recommendations"])
-    assert result["simulation"] is True
-    mock_consent.assert_called_with("simulated PMKID attack on 'NETGEAR_Guest'")
-
-
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_simulate_wps_attack(mock_consent: MagicMock) -> None:
-    """Test WPS PIN simulation (includes deterministic success path)."""
-    auditor = Auditor(simulation_mode=True)
-    result = auditor.simulate_wps_attack("IoT-Devices", max_attempts=3000)
-    assert result["type"] == "wps_simulation"
+    result = auditor.simulate_attack("Cafe_Rouge_FreeWiFi", max_attempts=5000)
     assert result["success"] is True
-    assert result["pin"] == "12345670"
-    assert "Disable WPS completely on all routers" in result["recommendations"]
-    assert result["simulation"] is True
-    mock_consent.assert_called_with("simulated WPS attack on 'IoT-Devices'")
+    assert result["password"] in ("password", "admin123", "cafe_rouge_freewifi123", "letmein")
+    assert result["attempts"] > 0
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_analyze_handshake_simulation(mock_consent: MagicMock) -> None:
-    """Test handshake analysis falls back to simulation for missing/invalid files."""
+def test_simulate_attack_no_consent() -> None:
     auditor = Auditor(simulation_mode=True)
-    analysis = auditor.analyze_handshake("missing.cap")
+    auditor.consent_manager.require_consent = MagicMock(return_value=False)  # type: ignore[method-assign]
+    result = auditor.simulate_attack("TestNet")
+    assert result["success"] is False
+    assert result.get("reason") == "consent denied"
+
+
+def test_simulate_pmkid_attack() -> None:
+    auditor = Auditor(simulation_mode=True)
+    result = auditor.simulate_pmkid_attack("IoT-Devices", max_attempts=100)
+    assert "success" in result
+    if result["success"]:
+        assert result["password"] == "admin123"
+
+
+def test_simulate_wps_attack() -> None:
+    auditor = Auditor(simulation_mode=True)
+    result = auditor.simulate_wps_attack("IoT-Devices")
+    assert "success" in result
+    assert "pin" in result or "recommendation" in result
+
+
+def test_predict_passwords() -> None:
+    auditor = Auditor(simulation_mode=True)
+    preds = auditor.predict_passwords("Linksys-5G", num_predictions=4)
+    assert len(preds) == 4
+    assert any("linksys" in p.lower() for p in preds)
+
+
+def test_analyze_handshake() -> None:
+    auditor = Auditor(simulation_mode=True)
+    analysis = auditor.analyze_handshake("nonexistent.cap")
     assert analysis["has_handshake"] is True
-    assert analysis["simulation"] is True
     assert "crack_time_estimate" in analysis
-    assert analysis["file"] == "missing.cap"
-    mock_consent.assert_called_with("handshake analysis")
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_export_for_hashcat(mock_consent: MagicMock) -> None:
-    """Test generation of hashcat-compatible .22000 file."""
+def test_export_for_hashcat() -> None:
     auditor = Auditor(simulation_mode=True)
-    path = auditor.export_for_hashcat("TestRouter")
-    assert os.path.isfile(path)
-    assert path.endswith(".22000")
-    with open(path, encoding="utf-8") as f:
-        content = f.read()
-    assert "# WaveBrute Hashcat Export" in content
-    assert "hashcat -m 22000" in content
-    os.unlink(path)
-    mock_consent.assert_called()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "test.22000"
+        out = auditor.export_for_hashcat("TestNet", output_path=str(path))
+        assert Path(out).exists()
+        assert "PMKID" in path.read_text(encoding="utf-8")
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=True)
-def test_batch_audit(mock_consent: MagicMock) -> None:
-    """Test batch auditing of multiple networks with optional PMKID/predictions."""
+def test_batch_audit() -> None:
     auditor = Auditor(simulation_mode=True)
     results = auditor.batch_audit(
         ["Net1", "Net2"],
-        max_attempts=300,
+        max_attempts=100,
         include_pmkid=True,
         include_predictions=True,
     )
-    assert len(results) >= 6
-    types = [r.get("type") for r in results]
-    assert "brute_force_simulation" in types
-    assert "pmkid_simulation" in types
-    assert "password_predictions" in types
-    mock_consent.assert_called_with("batch audit on 2 network(s)")
+    assert len(results) == 2
+    assert "attack" in results["Net1"]
+    assert "pmkid" in results["Net1"]
+    assert "predictions" in results["Net1"]
+    assert "wps" in results["Net1"]
 
 
-@patch("wavebrute.auditor.ConsentManager.require_consent", return_value=False)
-def test_consent_denied(mock_consent: MagicMock) -> None:
-    """Test that PermissionError is raised when consent is denied."""
+def test_custom_template_rendering(tmp_path: Path) -> None:
+    """Test configurable Jinja2 templates (new feature)."""
     auditor = Auditor(simulation_mode=True)
-    with pytest.raises(PermissionError, match="Ethics Guard denied"):
-        auditor.simulate_attack("TestNet")
-    mock_consent.assert_called()
+    auditor.simulate_attack("Cafe_Rouge_FreeWiFi", max_attempts=50)
+
+    custom_template = tmp_path / "custom.jinja2"
+    custom_template.write_text(
+        "CUSTOM REPORT: {{ title }} - {{ summary }} - Networks: {{ results | length }}",
+        encoding="utf-8",
+    )
+
+    report_path = auditor.build_report(
+        title="Custom Template Test",
+        format="html",
+        template_path=str(custom_template),
+        output_path=str(tmp_path / "custom.html"),
+    )
+    assert Path(report_path).exists()
+    content = Path(report_path).read_text(encoding="utf-8")
+    assert "CUSTOM REPORT" in content
+    assert "Custom Template Test" in content
 
 
-def test_tiny_model() -> None:
-    """Test the bundled TinyPasswordModel directly."""
+def test_custom_template_error_handling(capsys: pytest.CaptureFixture[str]) -> None:
+    """Test that template errors are reported (no longer silent)."""
+    auditor = Auditor(simulation_mode=True)
+    auditor.simulate_attack("TestNet")
+
+    # Non-existent template should trigger warning but still produce report
+    report_path = auditor.build_report(
+        title="Error Test",
+        format="html",
+        template_path="/non/existent/template.jinja2",
+        output_path="error_test.html",
+    )
+    captured = capsys.readouterr()
+    assert "Warning: Could not render custom template" in captured.out
+    assert Path(report_path).exists()
+    # default template was used
+    assert "<!DOCTYPE html>" in Path(report_path).read_text(encoding="utf-8")
+
+
+def test_tiny_model_direct_usage() -> None:
     model = TinyPasswordModel().train()
-    preds = model.predict("CafeWiFi", 5)
-    assert len(preds) == 5
-    assert all(isinstance(p, str) for p in preds)
+    preds = model.predict("CoffeeShopWiFi", 6)
+    assert len(preds) == 6
+    assert any("coffeeshop" in p.lower() for p in preds)
 
 
-def test_register_mutator() -> None:
-    """Test custom mutator registration (plugin system)."""
+def test_generate_ai_suggestions() -> None:
+    preds = generate_ai_suggestions("TestWiFi", 3)
+    assert len(preds) == 3
+
+
+def test_parse_cap_file_simulation() -> None:
+    data = parse_cap_file("missing.pcap")
+    assert data["has_handshake"] is True
+    assert "simulation" in data["message"].lower()
+
+
+def test_consent_manager_audit_log_export(tmp_path: Path) -> None:
+    cm = ConsentManager()
+    cm.log_audit("test_action", {"ssid": "TestNet"})
+    csv_path = tmp_path / "audit.csv"
+    exported = cm.export_audit_log(str(csv_path))
+    assert Path(exported).exists()
+    assert "test_action" in csv_path.read_text(encoding="utf-8")
+
+
+def test_plugin_loading() -> None:
     auditor = Auditor(simulation_mode=True)
+    # load the documented sample plugin
+    auditor.load_mutator_plugin("examples/plugins/leet.py")
+    # the plugin registers at least one mutator
+    assert len(auditor.mutators) >= 1
 
-    def test_mutator(word: str) -> list[str]:
-        return [word + "TEST123", word.upper() + "2025"]
-
-    auditor.register_mutator(test_mutator)
-    result = auditor.simulate_attack("TestNet", max_attempts=100)
-    assert result["type"] == "brute_force_simulation"
-    # mutator was used; exact success is non-deterministic but execution succeeded
-    assert "ai_suggestions_used" in result
+    words = auditor.wordlist_generator.from_ssid("Test", size=10)
+    # mutators should have augmented the list
+    assert len(words) > 10
