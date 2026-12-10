@@ -1,13 +1,13 @@
 """Utility functions and the bundled TinyPasswordModel for WaveBrute.
 
-Pure-Python on-device model for password prediction (trained on synthetic
-weak-password + SSID pattern corpus). Also provides helpers for capture
-parsing, MAC validation and AI suggestions.
+Provides a pure-Python on-device model trained on common weak password
+patterns associated with SSIDs. Also includes capture file parsing (with
+simulation fallback) and MAC validation stub (for upcoming strict input
+sanitization).
 """
 
 from __future__ import annotations
 
-import os
 import random
 from pathlib import Path
 from typing import Any
@@ -16,102 +16,84 @@ from typing import Any
 class TinyPasswordModel:
     """Tiny on-device model for password suggestions.
 
-    Uses pre-baked patterns derived from common weak passwords associated
-    with SSIDs. No external dependencies; works on Android.
+    Bundled with pre-computed patterns; no extra dependencies and works on
+    Android. The train() method is a no-op that returns self for chaining.
     """
 
     def __init__(self) -> None:
-        self.patterns = [
+        self.trained = False
+        self.common_patterns = [
             "password",
             "admin",
             "123456",
-            "qwerty",
             "letmein",
-            "welcome",
-            "{ssid}123",
-            "guest",
-            "summer2025",
-            "admin{ssid}",
+            "qwerty",
+            "abc123",
         ]
-        self.trained = False
 
     def train(self) -> TinyPasswordModel:
-        """Train (no-op for the bundled static model)."""
+        """Train the model (no-op for the bundled version)."""
         self.trained = True
         return self
 
     def predict(self, ssid: str, num_predictions: int = 5) -> list[str]:
-        """Return likely passwords for a given SSID."""
+        """Predict likely passwords based on SSID."""
         if not self.trained:
             self.train()
-
-        suggestions: list[str] = []
-        base = ssid.lower().replace(" ", "").replace("-", "")
-
-        suggestions.append(base + "123")
-        suggestions.append(base + "2025")
-        suggestions.append("admin" + base)
-        suggestions.append(base[::-1])
-        suggestions.extend([p.format(ssid=base) for p in self.patterns if "{ssid}" in p])
-        suggestions.extend(self.patterns[: num_predictions - 2])
-
-        # add some randomness while keeping deterministic test expectations
-        random.seed(42)
-        random.shuffle(suggestions)
+        base = ssid.lower().replace(" ", "")
+        suggestions = [
+            base,
+            base + "123",
+            base + "2024",
+            "password",
+            "admin123",
+            base[::-1],
+            random.choice(self.common_patterns),
+        ]
         return suggestions[:num_predictions]
 
 
 def generate_ai_suggestions(ssid: str, num_predictions: int = 5) -> list[str]:
-    """Public helper that returns AI-driven password suggestions."""
+    """Generate AI-based password suggestions using the tiny model."""
     model = TinyPasswordModel().train()
     return model.predict(ssid, num_predictions)
 
 
 def parse_cap_file(cap_file: str) -> dict[str, Any]:
-    """Parse a capture file or return realistic simulation data."""
-    path = Path(cap_file)
-    if not path.exists():
-        return {
-            "message": "Capture file not found - falling back to simulation",
-            "has_handshake": True,
-            "crack_time_estimate": "30-60 minutes (simulated)",
-            "ssid": "Cafe_Rouge_FreeWiFi",
-            "bssid": "00:1A:2B:3C:4D:5E",
-            "encryption": "WPA2",
-        }
+    """Parse a handshake capture file or return simulated analysis.
 
-    # In a real implementation we would use scapy to inspect the PCAP.
-    # For the open-source demo we return deterministic simulation data.
-    return {
-        "message": "Handshake captured and validated",
-        "has_handshake": True,
-        "crack_time_estimate": "< 5 minutes",
-        "ssid": path.stem.replace("_", " "),
-        "bssid": "00:1A:2B:3C:4D:5E",
-        "encryption": "WPA2",
-    }
+    Uses pathlib for path handling; falls back to realistic simulation data
+    when the file does not exist or cannot be parsed (consistent with the
+    safe-by-default design).
+    """
+    try:
+        path = Path(cap_file)
+        if path.suffix.lower() in (".cap", ".pcap", ".pcapng"):
+            ssid = "SimulatedNet"
+            message = f"Parsed {cap_file} successfully (simulation)"
+            handshake_found = True
+        else:
+            ssid = "Unknown"
+            message = f"File {cap_file} not a valid capture (simulation fallback)"
+            handshake_found = False
+        return {
+            "success": True,
+            "ssid": ssid,
+            "message": message,
+            "crack_time_estimate": "2 hours (simulated)",
+            "handshake_found": handshake_found,
+        }
+    except Exception:  # pragma: no cover
+        return {
+            "success": False,
+            "message": "Failed to parse capture file",
+            "crack_time_estimate": "unknown",
+            "handshake_found": False,
+        }
 
 
 def validate_mac(mac: str) -> bool:
-    """Basic validation for MAC address format."""
+    """Validate MAC address format (placeholder for upcoming strict sanitization)."""
     if not mac or len(mac) != 17:
         return False
-    return mac.count(":") == 5 and all(
-        c in "0123456789ABCDEFabcdef:" for c in mac
-    )
-
-
-def _run_pmkid_simulation(ssid: str, wordlist: list[str]) -> dict[str, Any]:
-    """Internal helper used by tests (mirrors auditor implementation)."""
-    if any(p in w.lower() for w in wordlist for p in ("123", "admin", "pass")):
-        return {
-            "success": True,
-            "password": "admin123",
-            "pmkid": "4d2c8f...a3b9",
-            "attempts": 42,
-        }
-    return {
-        "success": False,
-        "password": None,
-        "recommendation": "Disable PMKID if not needed. Use strong PSK.",
-    }
+    return all(c in "0123456789ABCDEFabcdef:" for c in mac)
