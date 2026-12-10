@@ -63,6 +63,8 @@ Existing wireless testing tools are either ancient CLIs or shady mobile apps wit
 </tr>
 </table>
 
+**Structured JSON output** — all CLI commands now accept a `--json` flag to return machine-readable structured data (ideal for automation, CI/CD, and parsing with tools like `jq`).
+
 **Sample plugins** are provided in `examples/plugins/` (fully documented, ready to load):
 
 - `leet.py` — common leetspeak substitutions (@, 3, !, $, etc.)
@@ -152,6 +154,8 @@ print(f"Custom HTML report: {custom_report}")
 
 ### CLI (loud neo-brutalist output)
 
+All CLI commands now support the `--json` flag. When provided, output is switched from colorful human-readable text to structured JSON containing `command`, `success`, `simulation`, and command-specific fields (e.g. `networks`, `result`, `output_file`). This enables easy scripting, automation, and integration with tools like `jq`.
+
 ```bash
 # Scan in simulation mode
 wavebrute scan --simulation
@@ -182,6 +186,16 @@ wavebrute batch "Cafe_Rouge_FreeWiFi" "IoT-Devices" "Linksys-5G" --max-attempts 
 
 # Dedicated handshake capture analysis + optional hashcat export
 wavebrute handshake handshake.cap --export-hashcat --output target.22000 --simulation
+```
+
+**JSON examples:**
+
+```bash
+# Structured output for scripting/automation
+wavebrute scan --json
+wavebrute attack --ssid "Linksys-5G" --json
+wavebrute batch --json | jq '.results | keys'
+wavebrute handshake demo.cap --json
 ```
 
 On Windows use `--interface "Wi-Fi"` (or your adapter name) for live scans. Npcap is required for full native Scapy packet support.
@@ -319,6 +333,7 @@ Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Da
 | `batch`             | N/A         | New `batch_audit(ssids, max_attempts=8000, include_pmkid=True, include_predictions=True)` and corresponding CLI `batch` subcommand. Aggregates results from multiple networks for unified reporting. |
 | `dark_theme`        | `False`     | GUI only. Set via constructor (`WaveBruteApp(dark_theme=True)`) or toggle button in header. Dark variant uses near-black background with neon accents while retaining thick borders and brutalist contrast. |
 | `template_path`     | `None`      | Path to a custom Jinja2 (.jinja2/.j2) file. Used by `build_report(format="html|md", template_path=...)`. Template receives context vars: `title`, `results`, `date`, `summary`. See `examples/custom_report_template.jinja2`. |
+| `--json`            | `False`     | CLI only. When provided to any command, switches to structured JSON output (keys include `command`, `success`, `simulation`, plus command-specific data such as `networks`, `result`, `output_file`, `analysis`). Ideal for machine parsing and automation. |
 
 ## 🧩 Architecture
 
@@ -383,7 +398,7 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 pytest
 ```
 
-The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling). **New tests cover the configurable Jinja2 templates** (valid rendering of custom files for HTML/Markdown, context variables, error handling for missing templates).
+The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling). **New tests cover the configurable Jinja2 templates** (valid rendering of custom files for HTML/Markdown, context variables, error handling for missing templates). Tests were updated to cover the new `--json` output for all CLI commands.
 
 The new `tests/test_gui.py` adds comprehensive, headless coverage for the Kivy GUI:
 - `WaveBruteApp` initialization, ScreenManager setup and `toggle_theme()` (light/dark neo-brutalist palettes with neon accents and thick borders)
@@ -418,6 +433,14 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Implement configurable report templates allowing users to supply custom Jinja2 files
 - [x] Add progress indicators and ETA to CLI batch and long-running simulation commands
 - [x] Improve docs/index.html with updated GUI screenshots and interactive demo embed
+- [x] Add --json flag to all CLI commands for structured machine-readable output
+- [ ] Implement strict SSID/MAC input validation and sanitization in utils.py
+- [ ] Add integration tests for full CLI workflows with click.testing.CliRunner
+- [ ] Update Mermaid architecture diagram in README.md with latest components
+- [ ] Optimize WordlistGenerator duplicate removal using sets for faster generation
+- [ ] Add comprehensive docstrings and type hints to all methods in report.py
+- [ ] Create new example script demonstrating audit_log CSV export and analysis
+- [ ] Add pre-commit config with ruff, black and mypy for DX enforcement
 
 > 🤖 This roadmap is worked through continuously — ideas and PRs welcome!
 <!-- roadmap:end -->
