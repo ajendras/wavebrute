@@ -66,16 +66,30 @@ def wordlist(ssid: str, size: int, output: str | None, plugin: str | None, json_
     auditor = Auditor(simulation_mode=True)
     if plugin and os.path.exists(plugin):
         auditor.load_mutator_plugin(plugin)
-    generator = auditor.wordlist_generator
-    words = generator.from_ssid(ssid, size=size)
-    if output is None:
-        output = f"{ssid.replace(' ', '_')}.txt"
-    generator.save(output, words)
+    try:
+        safe_ssid = auditor._sanitize_ssid(ssid)  # pylint: disable=protected-access
+        generator = auditor.wordlist_generator
+        words = generator.from_ssid(safe_ssid, size=size)
+        if output is None:
+            output = f"{safe_ssid.replace(' ', '_')}.txt"
+        generator.save(output, words)
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "wordlist",
+                "success": False,
+                "ssid": ssid,
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "wordlist",
             "success": True,
-            "ssid": ssid,
+            "ssid": safe_ssid,
             "size": size,
             "words_generated": len(words),
             "output_file": output,
@@ -94,7 +108,20 @@ def wordlist(ssid: str, size: int, output: str | None, plugin: str | None, json_
 def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate brute force attack on target SSID."""
     auditor = Auditor(simulation_mode=simulation)
-    result = auditor.simulate_attack(ssid, max_attempts=max_attempts)
+    try:
+        result = auditor.simulate_attack(ssid, max_attempts=max_attempts)
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "attack",
+                "success": False,
+                "ssid": ssid,
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "attack",
@@ -121,7 +148,20 @@ def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = F
 def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate PMKID attack (no client needed)."""
     auditor = Auditor(simulation_mode=simulation)
-    result = auditor.simulate_pmkid_attack(ssid, max_attempts=max_attempts)
+    try:
+        result = auditor.simulate_pmkid_attack(ssid, max_attempts=max_attempts)
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "pmkid",
+                "success": False,
+                "ssid": ssid,
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "pmkid",
@@ -147,7 +187,20 @@ def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = Fa
 def wps(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate WPS 8-digit PIN brute force."""
     auditor = Auditor(simulation_mode=simulation)
-    result = auditor.simulate_wps_attack(ssid, max_attempts=max_attempts)
+    try:
+        result = auditor.simulate_wps_attack(ssid, max_attempts=max_attempts)
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "wps",
+                "success": False,
+                "ssid": ssid,
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "wps",
@@ -176,7 +229,20 @@ def hashcat(ssid: str | None, output: str | None, json_output: bool = False) -> 
     if ssid is None:
         ssid = "Cafe_Rouge_FreeWiFi"
     auditor = Auditor(simulation_mode=True)
-    path = auditor.export_for_hashcat(ssid, output_path=output)
+    try:
+        path = auditor.export_for_hashcat(ssid, output_path=output)
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "hashcat",
+                "success": False,
+                "ssid": ssid,
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "hashcat",
@@ -273,13 +339,26 @@ def batch(ssids: tuple[str, ...], max_attempts: int = 4000, include_pmkid: bool 
     if not ssids:
         ssids = ("Cafe_Rouge_FreeWiFi", "IoT-Devices", "Linksys-5G")
     auditor = Auditor(simulation_mode=True)
-    results = auditor.batch_audit(
-        list(ssids),
-        max_attempts=max_attempts,
-        include_pmkid=include_pmkid,
-        include_predictions=include_predictions,
-        include_wps=include_wps,
-    )
+    try:
+        results = auditor.batch_audit(
+            list(ssids),
+            max_attempts=max_attempts,
+            include_pmkid=include_pmkid,
+            include_predictions=include_predictions,
+            include_wps=include_wps,
+        )
+    except ValueError as err:
+        if json_output:
+            data = {
+                "command": "batch",
+                "success": False,
+                "ssids": list(ssids),
+                "error": str(err),
+            }
+            click.echo(json.dumps(data, indent=2, default=str))
+            return
+        click.secho(f"Validation error: {err}", fg="red", err=True)
+        return
     if json_output:
         data = {
             "command": "batch",

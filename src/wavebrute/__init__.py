@@ -40,10 +40,20 @@ The template receives a rich context (title, results, date, summary) and can
 produce fully branded HTML or Markdown output while the PDF layout remains
 a clean ReportLab-based professional document.
 
+**New:** Strict SSID (1-32 printable ASCII chars) and MAC address validation
+and sanitization (validate_ssid, sanitize_ssid, validate_mac, sanitize_mac,
+validate_and_sanitize_ssid, validate_and_sanitize_mac). These are automatically
+enforced by Auditor methods and available directly. Invalid inputs raise
+clear ValueErrors.
+
 Public API:
     from wavebrute import (
         Auditor, ConsentManager, ReportBuilder, TinyPasswordModel,
         WordlistGenerator, register_mutator, __version__
+    )
+    from wavebrute.utils import (
+        validate_ssid, sanitize_ssid, validate_mac, sanitize_mac,
+        validate_and_sanitize_ssid, validate_and_sanitize_mac
     )
 
     auditor = Auditor(simulation_mode=True)
@@ -62,6 +72,8 @@ Public API:
         format="html",
         template_path="examples/custom_report_template.jinja2"
     )
+    # New validation usage
+    safe_ssid = validate_and_sanitize_ssid(" My Café-Net!")
 """
 
 __version__ = "0.1.0"
@@ -69,7 +81,15 @@ __version__ = "0.1.0"
 from .auditor import Auditor
 from .ethics import ConsentManager
 from .report import ReportBuilder
-from .utils import TinyPasswordModel
+from .utils import (
+    TinyPasswordModel,
+    validate_and_sanitize_mac,
+    validate_and_sanitize_ssid,
+    validate_mac,
+    validate_ssid,
+    sanitize_mac,
+    sanitize_ssid,
+)
 from .wordlist import WordlistGenerator, register_mutator
 
 __all__ = [
@@ -80,4 +100,10 @@ __all__ = [
     "WordlistGenerator",
     "__version__",
     "register_mutator",
+    "validate_ssid",
+    "sanitize_ssid",
+    "validate_mac",
+    "sanitize_mac",
+    "validate_and_sanitize_ssid",
+    "validate_and_sanitize_mac",
 ]

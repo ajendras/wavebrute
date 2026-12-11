@@ -437,7 +437,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Add progress indicators and ETA to CLI batch and long-running simulation commands
 - [x] Improve docs/index.html with updated GUI screenshots and interactive demo embed
 - [x] Add --json flag to all CLI commands for structured machine-readable output
-- [ ] Implement strict SSID/MAC input validation and sanitization in utils.py
+- [x] Implement strict SSID/MAC input validation and sanitization in utils.py
 - [ ] Add integration tests for full CLI workflows with click.testing.CliRunner
 - [ ] Update Mermaid architecture diagram in README.md with latest components
 - [ ] Optimize WordlistGenerator duplicate removal using sets for faster generation

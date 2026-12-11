@@ -27,7 +27,13 @@ from typing import Any
 from .ethics import ConsentManager
 from .report import ReportBuilder
 from .scanner import scan_wifi
-from .utils import generate_ai_suggestions, parse_cap_file
+from .utils import (
+    generate_ai_suggestions,
+    parse_cap_file,
+    sanitize_mac,
+    validate_and_sanitize_mac,
+    validate_and_sanitize_ssid,
+)
 from .wordlist import WordlistGenerator
 
 
@@ -48,6 +54,20 @@ class Auditor:
         self.results: dict[str, Any] = {}
         self.mutators: list[Callable[[str], list[str]]] = []
         self.audit_log: list[dict[str, Any]] = []
+
+    def _sanitize_ssid(self, ssid: str) -> str:
+        """Apply strict validation and sanitization to SSID.
+
+        Raises ValueError for invalid input.
+        """
+        return validate_and_sanitize_ssid(ssid)
+
+    def _sanitize_mac(self, mac: str) -> str:
+        """Apply strict validation and sanitization to MAC/BSSID.
+
+        Raises ValueError for invalid input.
+        """
+        return validate_and_sanitize_mac(mac)
 
     def register_mutator(self, mutator: Callable[[str], list[str]]) -> None:
         """Register a custom password mutator function."""
@@ -73,19 +93,19 @@ class Auditor:
         return [
             {
                 "ssid": "Cafe_Rouge_FreeWiFi",
-                "bssid": "00:1A:2B:3C:4D:5E",
+                "bssid": sanitize_mac("00:1A:2B:3C:4D:5E"),
                 "signal": -45,
                 "encryption": "WPA2",
             },
             {
                 "ssid": "IoT-Devices",
-                "bssid": "00:1A:2B:3C:4D:5F",
+                "bssid": sanitize_mac("00:1A:2B:3C:4D:5F"),
                 "signal": -60,
                 "encryption": "WPA",
             },
             {
                 "ssid": "Linksys-5G",
-                "bssid": "00:1A:2B:3C:4D:60",
+                "bssid": sanitize_mac("00:1A:2B:3C:4D:60"),
                 "signal": -52,
                 "encryption": "WPA3",
             },
@@ -99,6 +119,7 @@ class Auditor:
         show_progress: bool = False,
     ) -> dict[str, Any]:
         """Run a safe in-memory brute force simulation."""
+        ssid = self._sanitize_ssid(ssid)
         if not self.consent_manager.require_consent(f"simulate attack on {ssid}"):
             return {"success": False, "reason": "consent denied"}
 
@@ -144,6 +165,7 @@ class Auditor:
         self, ssid: str, max_attempts: int = 8000
     ) -> dict[str, Any]:
         """Simulate client-less PMKID attack."""
+        ssid = self._sanitize_ssid(ssid)
         if not self.consent_manager.require_consent(f"simulate PMKID attack on {ssid}"):
             return {"success": False, "reason": "consent denied"}
 
@@ -179,6 +201,7 @@ class Auditor:
         self, ssid: str, max_attempts: int = 11000
     ) -> dict[str, Any]:
         """Simulate WPS PIN brute force (8 digit with checksum)."""
+        ssid = self._sanitize_ssid(ssid)
         if not self.consent_manager.require_consent(f"simulate WPS attack on {ssid}"):
             return {"success": False, "reason": "consent denied"}
 
@@ -209,6 +232,7 @@ class Auditor:
         self, ssid: str, num_predictions: int = 5
     ) -> list[str]:
         """Use the tiny model to predict likely passwords."""
+        ssid = self._sanitize_ssid(ssid)
         self.log_audit("predict_passwords", ssid)
         return generate_ai_suggestions(ssid, num_predictions)
 
@@ -231,6 +255,7 @@ class Auditor:
         self, ssid: str, output_path: str | None = None
     ) -> str:
         """Generate a hashcat-compatible .22000 file (simulated)."""
+        ssid = self._sanitize_ssid(ssid)
         if output_path is None:
             output_path = f"{ssid.replace(' ', '_')}.22000"
 
@@ -262,8 +287,9 @@ class Auditor:
         if not self.consent_manager.require_consent("batch audit"):
             return {"error": "consent denied"}
 
+        sanitized_ssids = [self._sanitize_ssid(s) for s in ssids]
         results = {}
-        for ssid in ssids:
+        for ssid in sanitized_ssids:
             attack = self.simulate_attack(ssid, max_attempts=max_attempts)
             results[ssid] = {"attack": attack}
             if include_pmkid:
