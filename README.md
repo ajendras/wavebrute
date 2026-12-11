@@ -130,7 +130,9 @@ report_path = auditor.build_report(title="My First Audit")
 batch_results = auditor.batch_audit(
     ["Cafe_Rouge_FreeWiFi", "IoT-Devices", "Linksys-5G"],
     max_attempts=3000,
-    include_pmkid=True
+    include_pmkid=True,
+    include_predictions=True,
+    include_wps=True
 )
 
 # New: custom Jinja2 report template
@@ -241,12 +243,13 @@ custom_path = auditor.build_report(
     template_path="examples/custom_report_template.jinja2"
 )
 
-# New batch mode (runs attack/PMKID/WPS/predictions across many networks)
+# New batch mode (runs attack/PMKID/WPS/predictions simulations across many networks)
 batch_results = auditor.batch_audit(
     ssids=["TestNet1", "TestNet2"],
     max_attempts=5000,
     include_pmkid=True,
-    include_predictions=True
+    include_predictions=True,
+    include_wps=True
 )
 print(f"Batch completed with {len(batch_results)} results")
 
@@ -330,7 +333,7 @@ Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Da
 | `hash_mode`         | `22000`     | Hashcat hash type used by `export_for_hashcat()` (modern combined PMKID/handshake format) |
 | `mutators`          | `[]`        | List of registered mutator callables (via `register_mutator()` or loaded plugins). Built-ins include number suffixes, leetspeak and case variations. |
 | `ai_model`          | `TinyPasswordModel` | Bundled tiny pure-Python on-device model for password prediction. Trained offline on a synthetic corpus of weak passwords and SSID associations; zero extra runtime dependencies. Used by `generate_ai_suggestions`, `predict_passwords()` and wordlist augmentation. |
-| `batch`             | N/A         | New `batch_audit(ssids, max_attempts=8000, include_pmkid=True, include_predictions=True)` and corresponding CLI `batch` subcommand. Aggregates results from multiple networks for unified reporting. |
+| `batch`             | N/A         | `batch_audit(ssids, max_attempts=8000, include_pmkid=True, include_predictions=True, include_wps=True)` and corresponding CLI `batch` subcommand. Controls which simulation components (PMKID, predictions, WPS) to include per network. Aggregates results for unified reporting. |
 | `dark_theme`        | `False`     | GUI only. Set via constructor (`WaveBruteApp(dark_theme=True)`) or toggle button in header. Dark variant uses near-black background with neon accents while retaining thick borders and brutalist contrast. |
 | `template_path`     | `None`      | Path to a custom Jinja2 (.jinja2/.j2) file. Used by `build_report(format="html|md", template_path=...)`. Template receives context vars: `title`, `results`, `date`, `summary`. See `examples/custom_report_template.jinja2`. |
 | `--json`            | `False`     | CLI only. When provided to any command, switches to structured JSON output (keys include `command`, `success`, `simulation`, plus command-specific data such as `networks`, `result`, `output_file`, `analysis`). Ideal for machine parsing and automation. |

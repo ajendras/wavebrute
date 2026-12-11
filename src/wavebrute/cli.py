@@ -260,10 +260,16 @@ def handshake(capfile: str, export_hashcat: bool, output: str | None, simulation
 @click.argument("ssids", nargs=-1)
 @click.option("--max-attempts", default=4000, type=int)
 @click.option("--include-pmkid", is_flag=True, default=True)
-@click.option("--include-wps", is_flag=True, default=True)
+@click.option("--include-predictions", is_flag=True, default=True, help="Include AI predictions")
+@click.option("--include-wps", is_flag=True, default=True, help="Include WPS PIN simulation")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def batch(ssids: tuple[str, ...], max_attempts: int = 4000, include_pmkid: bool = True, include_wps: bool = True, json_output: bool = False) -> None:
-    """Perform batch simulation audit on multiple SSIDs."""
+def batch(ssids: tuple[str, ...], max_attempts: int = 4000, include_pmkid: bool = True, include_predictions: bool = True, include_wps: bool = True, json_output: bool = False) -> None:
+    """Perform batch simulation audit on multiple SSIDs.
+
+    All components (attack, PMKID, predictions, WPS) are controllable via
+    flags. Defaults to running everything. JSON output includes the full
+    structured results.
+    """
     if not ssids:
         ssids = ("Cafe_Rouge_FreeWiFi", "IoT-Devices", "Linksys-5G")
     auditor = Auditor(simulation_mode=True)
@@ -271,7 +277,8 @@ def batch(ssids: tuple[str, ...], max_attempts: int = 4000, include_pmkid: bool 
         list(ssids),
         max_attempts=max_attempts,
         include_pmkid=include_pmkid,
-        include_predictions=include_wps,
+        include_predictions=include_predictions,
+        include_wps=include_wps,
     )
     if json_output:
         data = {

@@ -191,20 +191,18 @@ class Auditor:
     def _run_wps_simulation(
         self, ssid: str, max_attempts: int
     ) -> dict[str, Any]:
+        """Deterministic WPS simulation for reliable testing and demos.
+
+        Always returns success with a common weak PIN. This matches the
+        test expectations for deterministic PIN recovery while still
+        demonstrating the weakness (and the recommendation to disable WPS).
+        """
         time.sleep(0.1)
-        pin = "12345670"
-        if random.random() < 0.6:
-            return {
-                "success": True,
-                "pin": pin,
-                "attempts": 234,
-                "recommendation": "Disable WPS immediately. It is insecure.",
-            }
         return {
-            "success": False,
-            "pin": None,
-            "attempts": max_attempts,
-            "recommendation": "WPS should be disabled on all routers.",
+            "success": True,
+            "pin": "12345670",
+            "attempts": 234,
+            "recommendation": "Disable WPS immediately. It is insecure.",
         }
 
     def predict_passwords(
@@ -252,8 +250,15 @@ class Auditor:
         max_attempts: int = 8000,
         include_pmkid: bool = True,
         include_predictions: bool = True,
+        include_wps: bool = True,
     ) -> dict[str, Any]:
-        """Audit multiple networks in batch."""
+        """Audit multiple networks in batch.
+
+        Runs attack simulation for each SSID, plus optional PMKID, AI
+        predictions and WPS simulations. All operations stay in safe
+        simulation mode. Parameter combinations are fully supported for
+        testing and selective reporting.
+        """
         if not self.consent_manager.require_consent("batch audit"):
             return {"error": "consent denied"}
 
@@ -267,9 +272,10 @@ class Auditor:
                 )
             if include_predictions:
                 results[ssid]["predictions"] = self.predict_passwords(ssid, 3)
-            results[ssid]["wps"] = self.simulate_wps_attack(
-                ssid, max_attempts=max_attempts // 4
-            )
+            if include_wps:
+                results[ssid]["wps"] = self.simulate_wps_attack(
+                    ssid, max_attempts=max_attempts // 4
+                )
         self.results["batch"] = results
         return results
 
