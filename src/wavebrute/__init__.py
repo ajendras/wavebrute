@@ -93,12 +93,12 @@ from .utils import (
 from .wordlist import WordlistGenerator, register_mutator
 
 __all__ = [
-    "__version__",
     "Auditor",
     "ConsentManager",
     "ReportBuilder",
     "TinyPasswordModel",
     "WordlistGenerator",
+    "__version__",
     "register_mutator",
     "sanitize_mac",
     "sanitize_ssid",
