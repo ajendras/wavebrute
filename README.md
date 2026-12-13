@@ -403,6 +403,8 @@ pytest
 
 The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling). **New tests cover the configurable Jinja2 templates** (valid rendering of custom files for HTML/Markdown, context variables, error handling for missing templates). Tests were updated to cover the new `--json` output for all CLI commands.
 
+Integration tests using `click.testing.CliRunner` have been added to exercise full CLI workflows end-to-end for every command (`scan`, `wordlist`, `attack`, `pmkid`, `wps`, `hashcat`, `report`, `handshake`, `batch`, `ethics`), both with and without `--json`, verifying structured output, exit codes, generated files (via isolated filesystem), and error handling for invalid inputs.
+
 The new `tests/test_gui.py` adds comprehensive, headless coverage for the Kivy GUI:
 - `WaveBruteApp` initialization, ScreenManager setup and `toggle_theme()` (light/dark neo-brutalist palettes with neon accents and thick borders)
 - All four screens (`ScanScreen`, `AttackScreen`, `CaptureScreen`, `ReportScreen`) — widget rendering, button binding, callback execution and auditor integration
@@ -438,7 +440,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Improve docs/index.html with updated GUI screenshots and interactive demo embed
 - [x] Add --json flag to all CLI commands for structured machine-readable output
 - [x] Implement strict SSID/MAC input validation and sanitization in utils.py
-- [ ] Add integration tests for full CLI workflows with click.testing.CliRunner
+- [x] Add integration tests for full CLI workflows with click.testing.CliRunner
 - [ ] Update Mermaid architecture diagram in README.md with latest components
 - [ ] Optimize WordlistGenerator duplicate removal using sets for faster generation
 - [ ] Add comprehensive docstrings and type hints to all methods in report.py
