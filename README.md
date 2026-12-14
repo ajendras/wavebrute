@@ -342,23 +342,23 @@ Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Da
 
 ```mermaid
 graph TD
-    User[User / Trainer] --> CLI[wavebrute CLI<br/>click commands]
-    User --> GUI[WaveBruteApp + Screens<br/>neo-brutalist Kivy UI]
-    CLI & GUI --> Auditor
-    Auditor --> Consent[ConsentManager<br/>require_consent + log_audit]
-    Auditor --> Scan[scan_wifi<br/>scanner.py]
-    Auditor --> Gen[WordlistGenerator<br/>from_ssid + mutators + plugins]
-    Auditor --> Model[TinyPasswordModel<br/>utils.py - bundled trained patterns]
-    Auditor --> PMKID[simulate_pmkid_attack<br/>_run_pmkid_simulation]
-    Auditor --> WPS[simulate_wps_attack<br/>_run_wps_simulation]
+    User[User / Trainer] --> CLI[wavebrute CLI<br/>click commands + --json output]
+    User --> GUI[WaveBruteApp + 4 Screens<br/>neo-brutalist Kivy UI + dark theme toggle]
+    CLI & GUI --> Auditor[Auditor<br/>central orchestrator]
+    Auditor --> Consent[ConsentManager<br/>require_consent + audit logging + CSV export]
+    Auditor --> Scanner[scan_wifi<br/>scanner.py - Linux, macOS, Windows/Npcap]
+    Auditor --> Gen[WordlistGenerator<br/>from_ssid + mutators + plugin system]
+    Auditor --> Model[TinyPasswordModel<br/>utils.py - bundled AI predictor]
+    Auditor --> Simulations[Simulations<br/>simulate_attack, simulate_pmkid_attack<br/>simulate_wps_attack, _run_*_simulation]
+    Auditor --> Handshake[analyze_handshake<br/>parse_cap_file + simulation fallback]
     Auditor --> Hashcat[export_for_hashcat<br/>_generate_hashcat_content]
-    Auditor --> Batch[batch_audit<br/>multiple networks]
-    Auditor --> Utils[utils.py<br/>validate_mac, parse_cap_file, generate_ai_suggestions]
-    Auditor --> Report[ReportBuilder<br/>to_pdf via ReportLab + render_template via Jinja2]
-    Auditor --> Android[buildozer.spec<br/>Android APK]
-    Report --> PDF[PDF Report]
+    Auditor --> Batch[batch_audit<br/>multi-SSID pipeline]
+    Auditor --> Validator[utils.py validation<br/>validate_*_ssid + sanitize]
+    Auditor --> Report[ReportBuilder<br/>to_pdf + custom Jinja2 templates for HTML/MD]
+    Report --> Outputs[PDF Report + HTML/MD + Audit CSV]
     style Auditor fill:#ff004d,color:#fff
     style Consent fill:#00ff9f,color:#000
+    style Report fill:#00ff9f,color:#000
 ```
 
 The central `Auditor` class orchestrates scanning, simulation, handshake analysis, hashcat export and reporting while enforcing consent through `ConsentManager`. All live operations are optional; simulation mode uses deterministic data from `_simulate_scan`, `_run_in_memory_attack`, `_run_pmkid_simulation`, `_run_wps_simulation`, `_simulate_handshake_analysis` and `_generate_hashcat_content`. The Kivy GUI and Click CLI both consume the same public API exported in `__init__.py`. The plugin system is exposed via `Auditor.register_mutator()` / `Auditor.load_mutator_plugin()` (and directly on `WordlistGenerator`). The tiny on-device model (`TinyPasswordModel`) is bundled with pre-computed patterns derived from training on common weak passwords; it powers `generate_ai_suggestions()` and the new `predict_passwords()` API. The new `batch_audit()` method runs full simulation pipelines across many SSIDs in one call and aggregates results for easy reporting. The GUI now includes a runtime theme toggle that switches color palettes while preserving all brutalist styling (thick borders, hard shadows, chunky buttons).
@@ -441,7 +441,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Add --json flag to all CLI commands for structured machine-readable output
 - [x] Implement strict SSID/MAC input validation and sanitization in utils.py
 - [x] Add integration tests for full CLI workflows with click.testing.CliRunner
-- [ ] Update Mermaid architecture diagram in README.md with latest components
+- [x] Update Mermaid architecture diagram in README.md with latest components
 - [ ] Optimize WordlistGenerator duplicate removal using sets for faster generation
 - [ ] Add comprehensive docstrings and type hints to all methods in report.py
 - [ ] Create new example script demonstrating audit_log CSV export and analysis
