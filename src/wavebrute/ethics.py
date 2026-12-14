@@ -38,14 +38,19 @@ class ConsentManager:
         self.consent_given = True
         return True
 
-    def require_consent(self, action: str = "audit action") -> bool:
+    def require_consent(self, action: str = "audit action", simulation: bool = False) -> bool:
         """Require explicit consent before performing an action.
 
-        For any action containing 'simulated' or if consent has already
-        been given, auto-approves. Otherwise shows the checklist.
+        Auto-approves immediately if consent was previously given, if the
+        action string contains 'simulated' or 'simulation', or if the
+        explicit simulation=True flag is passed (covers batch_audit,
+        analyze_handshake in simulation_mode, etc.). Otherwise shows the
+        checklist. This prevents unwanted console output during JSON-based
+        CLI tests while preserving live-mode consent enforcement.
         """
         if (
             self.consent_given
+            or simulation
             or "simulated" in action.lower()
             or "simulation" in action.lower()
         ):
@@ -54,15 +59,17 @@ class ConsentManager:
         print(f"\nConsent required for: {action}")
         return self.show_checklist()
 
-    def log_audit(self, action: str, details: dict[str, Any] | None = None) -> None:
+    def log_audit(self, action: str, details: dict[str, Any] | str | None = None) -> None:
         """Log an audit event with current timestamp.
 
         Args:
             action: The type of action (scan, simulate_attack, etc.)
-            details: Optional dict of contextual data.
+            details: Optional dict (preferred) or str of contextual data.
         """
         if details is None:
             details = {}
+        if isinstance(details, str):
+            details = {"target": details}
         entry: dict[str, Any] = {
             "timestamp": datetime.datetime.now().isoformat(),
             "action": action,

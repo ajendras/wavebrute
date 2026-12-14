@@ -43,6 +43,10 @@ class Auditor:
     Provides scan(), simulate_attack(), simulate_pmkid_attack(),
     simulate_wps_attack(), analyze_handshake(), export_for_hashcat(),
     build_report(), predict_passwords(), batch_audit() and more.
+
+    All consent checks now pass an explicit simulation flag to
+    ConsentManager.require_consent() to ensure simulation-mode CLI
+    tests (including JSON output) produce clean, predictable output.
     """
 
     def __init__(self, simulation_mode: bool = True, interface: str = "wlan0") -> None:
@@ -85,7 +89,12 @@ class Auditor:
 
     def scan(self) -> list[dict[str, Any]]:
         """Scan for nearby networks. Uses simulation if enabled."""
-        if self.simulation_mode or not self.consent_manager.require_consent("perform live scan"):
+        if (
+            self.simulation_mode
+            or not self.consent_manager.require_consent(
+                "perform live scan", simulation=self.simulation_mode
+            )
+        ):
             return self._simulate_scan()
         return scan_wifi(self.interface)
 
@@ -120,7 +129,9 @@ class Auditor:
     ) -> dict[str, Any]:
         """Run a safe in-memory brute force simulation."""
         ssid = self._sanitize_ssid(ssid)
-        if not self.consent_manager.require_consent(f"simulate attack on {ssid}"):
+        if not self.consent_manager.require_consent(
+            f"simulate attack on {ssid}", simulation=True
+        ):
             return {"success": False, "reason": "consent denied"}
 
         self.log_audit("simulate_attack", ssid)
@@ -166,7 +177,9 @@ class Auditor:
     ) -> dict[str, Any]:
         """Simulate client-less PMKID attack."""
         ssid = self._sanitize_ssid(ssid)
-        if not self.consent_manager.require_consent(f"simulate PMKID attack on {ssid}"):
+        if not self.consent_manager.require_consent(
+            f"simulate PMKID attack on {ssid}", simulation=True
+        ):
             return {"success": False, "reason": "consent denied"}
 
         self.log_audit("pmkid_attack", ssid)
@@ -202,7 +215,9 @@ class Auditor:
     ) -> dict[str, Any]:
         """Simulate WPS PIN brute force (8 digit with checksum)."""
         ssid = self._sanitize_ssid(ssid)
-        if not self.consent_manager.require_consent(f"simulate WPS attack on {ssid}"):
+        if not self.consent_manager.require_consent(
+            f"simulate WPS attack on {ssid}", simulation=True
+        ):
             return {"success": False, "reason": "consent denied"}
 
         self.log_audit("wps_attack", ssid)
@@ -240,7 +255,9 @@ class Auditor:
         self, cap_file: str, export_hashcat: bool = False
     ) -> dict[str, Any]:
         """Analyze a .cap file or simulate if not present."""
-        if not self.consent_manager.require_consent("analyze handshake file"):
+        if not self.consent_manager.require_consent(
+            "analyze handshake file", simulation=self.simulation_mode
+        ):
             return {"success": False, "reason": "consent denied"}
 
         self.log_audit("analyze_handshake", cap_file)
@@ -284,7 +301,7 @@ class Auditor:
         simulation mode. Parameter combinations are fully supported for
         testing and selective reporting.
         """
-        if not self.consent_manager.require_consent("batch audit"):
+        if not self.consent_manager.require_consent("batch audit", simulation=True):
             return {"error": "consent denied"}
 
         sanitized_ssids = [self._sanitize_ssid(s) for s in ssids]
@@ -328,16 +345,21 @@ class Auditor:
         return self.report_builder.to_pdf(output_path, title)
 
     def log_audit(self, action: str, target: str) -> None:
-        """Log an audit action with timestamp."""
-        self.audit_log.append(
-            {
-                "timestamp": datetime.now().isoformat(),
-                "action": action,
-                "target": target,
-                "simulation": self.simulation_mode,
-            }
+        """Log an audit action with timestamp.
+
+        Passes a structured dict to ConsentManager so that the audit
+        log CSV always contains rich, JSON-serializable details.
+        """
+        entry = {
+            "timestamp": datetime.now().isoformat(),
+            "action": action,
+            "target": target,
+            "simulation": self.simulation_mode,
+        }
+        self.audit_log.append(entry)
+        self.consent_manager.log_audit(
+            action, {"target": target, "simulation": self.simulation_mode}
         )
-        self.consent_manager.log_audit(action, target)
 
     def clear_results(self) -> None:
         """Clear previous audit results."""

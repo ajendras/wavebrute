@@ -210,8 +210,8 @@ from wavebrute import Auditor, WordlistGenerator, ConsentManager, TinyPasswordMo
 auditor = Auditor(simulation_mode=True)
 cm = ConsentManager()
 
-# Consent is auto-approved for simulations
-print(cm.require_consent("simulated attack on TestNet"))  # True
+# Consent is auto-approved for simulations (new explicit simulation flag)
+print(cm.require_consent("simulated attack on TestNet", simulation=True))  # True
 
 # The bundled tiny model can be trained and queried directly
 model = TinyPasswordModel().train()

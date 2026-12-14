@@ -46,6 +46,12 @@ validate_and_sanitize_ssid, validate_and_sanitize_mac). These are automatically
 enforced by Auditor methods and available directly. Invalid inputs raise
 clear ValueErrors.
 
+**Updated:** ConsentManager.require_consent now accepts an optional
+simulation: bool = False parameter. When True (or when the action string
+contains "simulated"/"simulation"), consent is auto-granted with no output.
+This keeps simulation-based CLI tests (including --json) clean and
+predictable.
+
 Public API:
     from wavebrute import (
         Auditor, ConsentManager, ReportBuilder, TinyPasswordModel,
@@ -74,6 +80,9 @@ Public API:
     )
     # New validation usage
     safe_ssid = validate_and_sanitize_ssid(" My Café-Net!")
+    # Consent with explicit simulation flag (new)
+    cm = ConsentManager()
+    print(cm.require_consent("simulated attack on TestNet", simulation=True))
 """
 
 __version__ = "0.1.0"
