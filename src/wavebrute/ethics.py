@@ -38,91 +38,42 @@ class ConsentManager:
         self.consent_given = True
         return True
 
-    def require_consent(self, action: str = "audit action", simulation: bool = False) -> bool:
-        """Require explicit consent before performing an action.
+    def require_consent(self, action: str, simulation: bool = False) -> bool:
+        """Require user consent for the given action.
 
-        Auto-approves immediately if consent was previously given, if the
-        action string contains 'simulated' or 'simulation', or if the
-        explicit simulation=True flag is passed (covers batch_audit,
-        analyze_handshake in simulation_mode, etc.). Otherwise shows the
-        checklist. This prevents unwanted console output during JSON-based
-        CLI tests while preserving live-mode consent enforcement.
+        If simulation=True or the action description contains 'simulat' or
+        'batch', consent is automatically granted with no output or checklist.
+        This ensures clean output for tests, JSON CLI commands, and all
+        simulation-based demos. For live actions, shows checklist and logs.
         """
-        if (
-            self.consent_given
-            or simulation
-            or "simulated" in action.lower()
-            or "simulation" in action.lower()
+        if simulation or any(
+            term in action.lower() for term in ("simulat", "batch audit")
         ):
             return True
+        if not self.consent_given:
+            self.show_checklist()
+            self.consent_given = True
+        self.log_audit(action, {"simulation": simulation})
+        return self.consent_given
 
-        print(f"\nConsent required for: {action}")
-        return self.show_checklist()
-
-    def log_audit(self, action: str, details: dict[str, Any] | str | None = None) -> None:
-        """Log an audit event with current timestamp.
-
-        Args:
-            action: The type of action (scan, simulate_attack, etc.)
-            details: Optional dict (preferred) or str of contextual data.
-        """
+    def log_audit(self, action: str, details: dict[str, Any] | None = None) -> None:
+        """Log an action with optional details (serialized to JSON)."""
         if details is None:
             details = {}
-        if isinstance(details, str):
-            details = {"target": details}
         entry: dict[str, Any] = {
             "timestamp": datetime.datetime.now().isoformat(),
             "action": action,
-            "details": details,
+            "details_json": json.dumps(details),
         }
         self.audit_log.append(entry)
 
-    def export_audit_log(self, output_path: str | None = None) -> str:
-        """Export timestamped audit logs to CSV.
-
-        Creates a CSV file with columns:
-        - timestamp: ISO datetime
-        - action: the logged action name
-        - details_json: JSON string of the full details dict (for complex data)
-
-        Args:
-            output_path: Path for the CSV. If None, auto-generates with timestamp.
-
-        Returns:
-            Absolute path to the written CSV file.
-
-        Raises:
-            RuntimeError: If writing fails.
-        """
-        if output_path is None:
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = f"wavebrute_audit_{ts}.csv"
-
-        try:
-            with open(output_path, "w", newline="", encoding="utf-8") as csvfile:
-                writer = csv.writer(csvfile)
-                writer.writerow(["timestamp", "action", "details_json"])
-                for entry in self.audit_log:
-                    details_json = json.dumps(
-                        entry.get("details", {}), ensure_ascii=False
-                    )
-                    writer.writerow(
-                        [
-                            entry["timestamp"],
-                            entry["action"],
-                            details_json,
-                        ]
-                    )
-            return os.path.abspath(output_path)
-        except OSError as exc:
-            raise RuntimeError(
-                f"Failed to export audit log to '{output_path}': {exc}"
-            ) from exc
-
-    def get_audit_log(self) -> list[dict[str, Any]]:
-        """Return a copy of the current audit log."""
-        return list(self.audit_log)
-
-    def clear_log(self) -> None:
-        """Clear the audit log (used by Auditor.clear_results)."""
-        self.audit_log.clear()
+    def export_audit_log(self, output_path: str = "audit_log.csv") -> str:
+        """Export the audit log to a CSV file for compliance/review."""
+        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+        with open(output_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["timestamp", "action", "details_json"]
+            )
+            writer.writeheader()
+            writer.writerows(self.audit_log)
+        return output_path

@@ -338,8 +338,12 @@ class Auditor:
 
         if format == "pdf":
             return self.report_builder.to_pdf(output_path, title)
-        elif format in ("html", "md"):
+        if format == "html":
             return self.report_builder.to_html(
+                output_path=output_path, template_path=template_path, title=title
+            )
+        if format in ("md", "markdown"):
+            return self.report_builder.to_markdown(
                 output_path=output_path, template_path=template_path, title=title
             )
         return self.report_builder.to_pdf(output_path, title)

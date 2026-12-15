@@ -29,7 +29,7 @@ def main(ctx: click.Context) -> None:
 
 @main.command()
 @click.option("--interface", default=None, help="Wireless interface to use")
-@click.option("--simulation", is_flag=True, default=True, help="Run in safe simulation mode")
+@click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def scan(interface: str | None = None, simulation: bool = True, json_output: bool = False) -> None:
     """Scan for WiFi networks."""
@@ -103,7 +103,7 @@ def wordlist(ssid: str, size: int, output: str | None, plugin: str | None, json_
 @main.command()
 @click.option("--ssid", default="Linksys-5G", help="Target SSID")
 @click.option("--max-attempts", default=12000, type=int)
-@click.option("--simulation", is_flag=True, default=True)
+@click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate brute force attack on target SSID."""
@@ -143,7 +143,7 @@ def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = F
 @main.command()
 @click.option("--ssid", default="Vulnerable-Router", help="Target SSID")
 @click.option("--max-attempts", default=8000, type=int)
-@click.option("--simulation", is_flag=True, default=True)
+@click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate PMKID attack (no client needed)."""
@@ -182,7 +182,7 @@ def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = Fa
 @main.command()
 @click.option("--ssid", default="IoT-Devices", help="Target SSID")
 @click.option("--max-attempts", default=11000, type=int)
-@click.option("--simulation", is_flag=True, default=True)
+@click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def wps(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
     """Simulate WPS 8-digit PIN brute force."""
@@ -293,7 +293,7 @@ def report(title: str, format: str, template: str | None = None, json_output: bo
 @click.argument("capfile", type=click.Path(exists=False))
 @click.option("--export-hashcat", is_flag=True, default=False, help="Also export to hashcat format")
 @click.option("--output", default=None, help="Hashcat output path")
-@click.option("--simulation", is_flag=True, default=True)
+@click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def handshake(capfile: str, export_hashcat: bool, output: str | None, simulation: bool, json_output: bool = False) -> None:
     """Analyze a capture file (falls back to simulation if missing)."""
@@ -393,7 +393,7 @@ def ethics(json_output: bool = False) -> None:
         }
         click.echo(json.dumps(data, indent=2))
         return
-    click.echo(cm.show_checklist())
+    cm.show_checklist()
     click.confirm("I agree to use this tool only for authorized, ethical audits", abort=True)
     click.echo("✅ Ethics consent logged. Thank you for being responsible.")
 
