@@ -254,7 +254,12 @@ class Auditor:
     def analyze_handshake(
         self, cap_file: str, export_hashcat: bool = False
     ) -> dict[str, Any]:
-        """Analyze a .cap file or simulate if not present."""
+        """Analyze a .cap file or simulate if not present.
+
+        If export_hashcat=True, generates hashcat file using SSID from
+        parsed analysis result (prevents validation errors on file paths
+        containing characters invalid for SSIDs).
+        """
         if not self.consent_manager.require_consent(
             "analyze handshake file", simulation=self.simulation_mode
         ):
@@ -264,7 +269,8 @@ class Auditor:
 
         analysis = parse_cap_file(cap_file)
         if export_hashcat:
-            self.export_for_hashcat(cap_file)
+            ssid = analysis.get("ssid", "unknown")
+            self.export_for_hashcat(ssid)
         self.results["handshake"] = analysis
         return analysis
 
