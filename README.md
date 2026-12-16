@@ -442,7 +442,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Implement strict SSID/MAC input validation and sanitization in utils.py
 - [x] Add integration tests for full CLI workflows with click.testing.CliRunner
 - [x] Update Mermaid architecture diagram in README.md with latest components
-- [ ] Optimize WordlistGenerator duplicate removal using sets for faster generation
+- [x] Optimize WordlistGenerator duplicate removal using sets for faster generation
 - [ ] Add comprehensive docstrings and type hints to all methods in report.py
 - [ ] Create new example script demonstrating audit_log CSV export and analysis
 - [ ] Add pre-commit config with ruff, black and mypy for DX enforcement
