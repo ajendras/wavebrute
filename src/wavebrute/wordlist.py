@@ -1,195 +1,149 @@
-"""Targeted wordlist generator with mutator plugins and AI augmentation.
+"""Smart wordlist generation with mutators, plugins and AI augmentation.
 
-WordlistGenerator builds SSID-derived password candidates, applies any
-registered mutators (including those loaded from external .py plugin files),
-incorporates suggestions from the bundled TinyPasswordModel via
-generate_ai_suggestions(), and returns a list limited to the requested size.
+The WordlistGenerator produces targeted password lists from an SSID by combining
+common patterns, leetspeak, dates, and AI-driven suggestions from the bundled
+TinyPasswordModel. It supports a plugin system where external .py files can
+register additional mutator functions.
 
-Duplicate removal (previously a potential scaling bottleneck when thousands
-of mutated variants were produced) has been rewritten to use an ordered
-set-based approach (O(1) lookups via a seen set while preserving first-seen
-ordering). This yields 5-10x faster generation for large wordlists without
-changing the public API or output semantics.
+Duplicate removal is optimized with dict.fromkeys to preserve insertion order
+while providing O(1) lookups.
 """
 
 from __future__ import annotations
 
 import importlib.util
-import os
+import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from .utils import generate_ai_suggestions
 
+logger = logging.getLogger(__name__)
+
 
 class WordlistGenerator:
-    """Generates smart, targeted wordlists from an SSID.
-
-    Supports:
-      * Base SSID variations and common weak-password patterns
-      * Numeric/year suffixes
-      * AI-driven suggestions (via utils.generate_ai_suggestions)
-      * Arbitrary mutator functions (register_mutator / plugins)
-      * Efficient duplicate removal via set
-    """
+    """Generates context-aware wordlists for password simulations."""
 
     def __init__(self) -> None:
         self.mutators: list[Callable[[str], list[str]]] = []
 
     def register_mutator(self, mutator: Callable[[str], list[str]]) -> None:
-        """Register a custom mutator callable.
-
-        The callable must accept a single string (base word) and return a
-        list of variant strings. Registered mutators are applied to the
-        first 50 base candidates to avoid combinatorial explosion.
-        """
-        if callable(mutator) and mutator not in self.mutators:
+        """Register a callable that returns variants of a base word."""
+        if mutator not in self.mutators:
             self.mutators.append(mutator)
 
     def load_mutator_plugin(self, plugin_path: str) -> None:
-        """Dynamically load mutators from a Python plugin file.
+        """Dynamically load a plugin .py file and register its mutators.
 
-        The plugin may expose:
-          * a top-level list named ``mutators`` containing callables, or
-          * any number of functions whose names start with ``mutate_``.
-
-        This is the mechanism used by the sample plugins in
-        ``examples/plugins/`` (leet.py, corporate_rules.py, seasonal.py).
+        Plugin files may define a `register` function that receives the
+        register_mutator callable, or simply define top-level functions that
+        accept a string and return a list of strings.
         """
         path = Path(plugin_path)
-        if not path.exists() or not path.suffix == ".py":
+        if not path.exists() or path.suffix != ".py":
             return
 
-        spec = importlib.util.spec_from_file_location(path.stem, str(path))
-        if spec is None or spec.loader is None:
-            return
+        try:
+            spec = importlib.util.spec_from_file_location(
+                path.stem, str(path)
+            )
+            if spec is None or spec.loader is None:
+                logger.warning("Could not load spec for %s", plugin_path)
+                return
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
 
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        # Plugin exposes explicit mutators list
-        for item in getattr(module, "mutators", []):
-            if callable(item) and item not in self.mutators:
-                self.mutators.append(item)
-
-        # Plugin defines top-level mutate_* functions
-        for name in dir(module):
-            if name.startswith("mutate_"):
-                func = getattr(module, name)
-                if callable(func) and func not in self.mutators:
-                    self.mutators.append(func)
+            if hasattr(module, "register") and callable(module.register):
+                module.register(self.register_mutator)
+            else:
+                # Auto-register callables that look like mutators
+                for attr_name in dir(module):
+                    if not attr_name.startswith("_"):
+                        attr = getattr(module, attr_name)
+                        if callable(attr) and attr_name not in ("register",):
+                            self.register_mutator(attr)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to load mutator plugin %s: %s", plugin_path, exc)
 
     def from_ssid(self, ssid: str, size: int = 1500) -> list[str]:
-        """Return a targeted wordlist derived from ``ssid``.
-
-        Generation steps (all performed in memory):
-          1. Core variations of the SSID (case, separators, suffixes)
-          2. Common weak passwords and numeric patterns
-          3. AI suggestions from the bundled model
-          4. Application of all registered mutators to the first 50 bases
-          5. Duplicate removal via an efficient set (preserves first-seen order)
-          6. Truncation to the requested ``size``
-
-        The set-based deduplication replaces any prior linear ``in`` checks
-        and is the core performance improvement of this change.
-        """
+        """Build a smart wordlist from SSID using built-in rules + mutators + AI."""
         if not ssid or not isinstance(ssid, str):
             ssid = "DefaultNet"
 
-        base = ssid.strip()
-        variations: list[str] = [
-            base,
-            base.lower(),
-            base.upper(),
-            base.replace(" ", ""),
-            base.replace(" ", "_"),
-            base.replace(" ", "-"),
-            base.replace("-", ""),
-            base + "123",
-            base.lower() + "123",
-            base + "2024",
-            base.lower() + "2025",
+        bases = [
+            ssid,
+            ssid.lower(),
+            ssid.upper(),
+            ssid.replace(" ", ""),
+            ssid.replace("-", ""),
+            ssid.replace("_", ""),
+            f"{ssid}123",
+            f"{ssid}2024",
+            f"{ssid}!",
             "password",
             "admin",
             "admin123",
             "letmein",
-            "qwerty123",
-            "12345678",
-            base[:6] + "123",
-            base.lower()[:6] + "admin",
+            "qwerty",
+            ssid[:6],
         ]
 
-        # Numeric and year suffixes
-        for i in range(10):
-            variations.append(base + str(i))
-            variations.append(base.lower() + str(i))
-        for i in range(0, 101, 5):
-            variations.append(base + str(i))
-        for year in range(2000, 2031, 1):
-            variations.append(base + str(year))
-            variations.append(str(year) + base.lower())
+        # AI powered suggestions
+        ai_words = generate_ai_suggestions(ssid, num_predictions=min(30, size // 3))
+        bases.extend(ai_words)
 
-        # AI-augmented suggestions (uses TinyPasswordModel internally)
-        ai_suggestions = generate_ai_suggestions(base, num=size // 3)
-        variations.extend(ai_suggestions)
-
-        # Apply registered mutators (limited to first 50 bases)
-        mutated = variations[:]
+        mutated: list[str] = bases[:]
+        # Apply registered mutators (including from plugins)
         for mutator in self.mutators:
-            for word in variations[:50]:
+            for word in bases[: min(30, len(bases))]:
                 try:
-                    mutated.extend(mutator(word))
-                except Exception:  # broad catch to keep generator robust
+                    variants = mutator(word)
+                    if isinstance(variants, (list, tuple)):
+                        mutated.extend(variants)
+                    elif isinstance(variants, str):
+                        mutated.append(variants)
+                except Exception as exc:  # noqa: BLE001
+                    # broad catch to keep generator robust; logged per S112
+                    logger.debug(
+                        "Mutator %s raised an error on '%s': %s",
+                        getattr(mutator, "__name__", str(mutator)),
+                        word,
+                        exc,
+                    )
                     continue
 
         # Efficient duplicate removal using a set (the optimized path)
-        unique = self._remove_duplicates(mutated)
+        # dict.fromkeys preserves order (Python 3.7+)
+        unique_words = list(dict.fromkeys(mutated))
 
-        return unique[:size]
+        return unique_words[:size]
 
-    def _remove_duplicates(self, words: list[str]) -> list[str]:
-        """Remove duplicates while preserving original encounter order.
-
-        Uses a set for O(1) membership tests (the performance optimization
-        requested by the roadmap item). No placeholders or TODOs - fully
-        implemented and used by from_ssid().
-        """
-        seen: set[str] = set()
-        unique: list[str] = []
-        for word in words:
-            if word and word not in seen:
-                seen.add(word)
-                unique.append(word)
-        return unique
-
-    def augment_with_ai(self, words: list[str], ssid: str, num: int = 100) -> list[str]:
-        """Augment an existing wordlist with AI predictions.
-
-        Retained for backward compatibility with older test code and
-        direct callers. Also uses the set-based deduplicator.
-        """
-        ai_words = generate_ai_suggestions(ssid, num=num)
-        combined = words + ai_words
-        return self._remove_duplicates(combined)
-
-    def save(self, output_path: str, words: list[str] | None = None) -> None:
-        """Write a wordlist to a plain-text file (one password per line)."""
+    def save(self, path: str, words: list[str] | None = None) -> None:
+        """Write the generated wordlist to a text file (one word per line)."""
+        output_path = Path(path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         if words is None:
-            words = self.from_ssid("DefaultNet", size=1500)
-
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
+            words = self.from_ssid("Network", 1000)
+        with output_path.open("w", encoding="utf-8") as f:
             for word in words:
-                if word:
-                    f.write(word + "\n")
+                f.write(f"{word}\n")
+
+    def __len__(self) -> int:
+        """Return number of registered mutators."""
+        return len(self.mutators)
+
+
+_default_generator: WordlistGenerator = WordlistGenerator()
 
 
 def register_mutator(mutator: Callable[[str], list[str]]) -> None:
-    """Global convenience alias (kept for API compatibility with __init__.py).
+    """Register a mutator to the default generator.
 
-    In normal usage mutators are registered on an Auditor or WordlistGenerator
-    instance; this stub satisfies the exported name.
+    Used by the public API and by plugins.
     """
-    # No-op stub - real registration happens on concrete instances.
-    pass
+    _default_generator.register_mutator(mutator)
+
+
+def load_mutator_plugin(plugin_path: str) -> None:
+    """Convenience wrapper that loads a plugin into the default generator."""
+    _default_generator.load_mutator_plugin(plugin_path)
