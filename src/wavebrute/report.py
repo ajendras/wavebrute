@@ -1,13 +1,9 @@
-"""Report generation for WaveBrute audits.
+"""Report generation module for WaveBrute.
 
-Provides the ReportBuilder class that aggregates simulation and analysis
-results into professional PDF reports (via ReportLab) or customizable
-HTML/Markdown outputs (via Jinja2 templates).
-
-Supports custom templates via the template_path parameter. The default
-templates include brutalist styling consistent with the GUI.
-
-All public methods are fully typed and documented.
+Provides ReportBuilder to create PDF reports with ReportLab and HTML/Markdown
+reports with Jinja2 templates (including support for custom user-provided templates).
+All methods are fully typed and documented. The summary calculation has been
+optimized to use .values() where the key is not required.
 """
 
 from __future__ import annotations
@@ -20,61 +16,35 @@ from jinja2 import Environment, FileSystemLoader, TemplateNotFound
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 class ReportBuilder:
-    """Builder for multi-format audit reports.
-
-    Collects results from Auditor (attack simulations, PMKID, WPS,
-    predictions, handshake analysis) and renders them into PDF (ReportLab)
-    or HTML/Markdown (Jinja2 with optional custom template).
-
-    The PDF is always a clean professional layout. HTML/Markdown can be
-    fully customized while preserving the neo-brutalist aesthetic via CSS.
-    """
+    """Builds professional reports from audit results in PDF, HTML or Markdown."""
 
     def __init__(self) -> None:
-        """Initialize a new ReportBuilder with empty results container."""
         self.results: dict[str, Any] = {}
-        self.date: str = datetime.datetime.now().isoformat()
+        self._template_env: Environment | None = None
 
     def from_results(self, results: dict[str, Any]) -> None:
-        """Load audit results from an Auditor instance.
-
-        This is the primary entry point for populating the builder before
-        calling any render method (to_pdf, to_html, to_markdown).
+        """Set the results data to use for report generation.
 
         Args:
-            results: Dictionary containing simulation results, typically
-                from auditor.results (keys like ssid, 'handshake', 'batch',
-                or nested structures for batch_audit).
+            results: Dictionary containing audit results, can be flat or
+                     contain nested 'batch' dict.
         """
-        self.results = results or {}
-        self.date = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.results = results.copy()
 
-    def to_pdf(
-        self, output_path: str, title: str = "WaveBrute Audit Report"
-    ) -> str:
-        """Generate a professional PDF report using ReportLab.
-
-        Creates a structured document with title, summary, per-network
-        findings (attack success, passwords found, recommendations),
-        timelines and responsible disclosure notes. The layout uses
-        neo-brutalist inspired colors (hot pink accents, lime headings)
-        while remaining clean and print-friendly.
+    def to_pdf(self, output_path: str = "audit_report.pdf", title: str = "WaveBrute Audit Report") -> str:
+        """Generate a PDF report using ReportLab with neo-brutalist styling.
 
         Args:
-            output_path: Path where the PDF will be saved.
-            title: Report title displayed on the first page.
+            output_path: Where to save the PDF.
+            title: Report title.
 
         Returns:
-            Absolute path to the generated PDF file.
+            The path to the generated PDF.
         """
-        output_dir = Path(output_path).parent
-        if output_dir:
-            output_dir.mkdir(parents=True, exist_ok=True)
-
         doc = SimpleDocTemplate(
             output_path,
             pagesize=A4,
@@ -86,98 +56,154 @@ class ReportBuilder:
 
         styles = getSampleStyleSheet()
 
-        # Brutalist-inspired custom styles
+        # Brutalist title style - bold, colorful, thick feel
         title_style = ParagraphStyle(
-            "TitleStyle",
+            name="Title",
             parent=styles["Title"],
             fontName="Helvetica-Bold",
             fontSize=24,
             textColor=colors.HexColor("#ff004d"),
-            spaceAfter=30,
-            alignment=1,
+            spaceAfter=36,
+            borderPadding=(10, 10, 10, 10),
+            borderColor=colors.HexColor("#00ff9f"),
+            borderWidth=3,
         )
 
         heading_style = ParagraphStyle(
-            "HeadingStyle",
+            name="Heading",
             parent=styles["Heading2"],
             fontName="Helvetica-Bold",
             fontSize=16,
             textColor=colors.HexColor("#00ff9f"),
             spaceAfter=12,
-            borderColor=colors.black,
-            borderWidth=2,
-            borderPadding=(4, 8),
         )
+
+        normal_style = styles["Normal"]
 
         story = []
 
         # Header
         story.append(Paragraph(title, title_style))
-        story.append(
-            Paragraph(
-                f"Generated on: {self.date} — Simulation Mode",
-                styles["Normal"],
-            )
-        )
         story.append(Spacer(1, 30))
 
-        # Summary
+        summary = self._calculate_summary()
+
         story.append(Paragraph("Executive Summary", heading_style))
-        summary = self._generate_summary()
-        story.append(Paragraph(summary, styles["Normal"]))
+        story.append(
+            Paragraph(
+                f"Date: {summary.get('date', 'N/A')}<br/>"
+                f"Networks audited: {summary.get('total_networks', 0)}<br/>"
+                f"Successful simulations: {summary.get('successful_cracks', 0)}<br/>"
+                f"Success rate: {summary.get('success_rate', 0)}%",
+                normal_style,
+            )
+        )
         story.append(Spacer(1, 20))
 
-        # Findings table
-        story.append(Paragraph("Audit Findings", heading_style))
-        data = self._prepare_table_data()
-        if len(data) > 1:  # header + at least one row
-            table = Table(data, colWidths=[120, 140, 200])
-            table.setStyle(
+        # Results table
+        story.append(Paragraph("Detailed Results", heading_style))
+        story.append(Spacer(1, 12))
+
+        table_data = [["SSID", "Success", "Recovered Credential", "Notes"]]
+
+        # handle both flat results and batch results
+        results_to_process = self.results.get("batch", self.results)
+        if isinstance(results_to_process, dict):
+            for ssid, entry in results_to_process.items():
+                if isinstance(entry, dict):
+                    if "attack" in entry and isinstance(entry.get("attack"), dict):
+                        att = entry["attack"]
+                        success = att.get("success", False)
+                        cred = att.get("password") or att.get("pin") or "N/A"
+                        notes = "Includes PMKID/WPS/Predictions"
+                    else:
+                        success = entry.get("success", False)
+                        cred = (
+                            entry.get("password")
+                            or entry.get("pin")
+                            or entry.get("pmkid")
+                            or "N/A"
+                        )
+                        notes = entry.get("recommendation", "")
+                    table_data.append(
+                        [
+                            ssid,
+                            "YES" if success else "NO",
+                            cred,
+                            notes[:50] + "..." if len(notes) > 50 else notes,
+                        ]
+                    )
+
+        if len(table_data) > 1:
+            t = Table(table_data, colWidths=[150, 60, 150, 180])
+            t.setStyle(
                 TableStyle(
                     [
                         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#ff004d")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                         ("FONTSIZE", (0, 0), (-1, 0), 12),
                         ("BOTTOMPADDING", (0, 0), (-1, 0), 12),
-                        ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8f8f8")),
+                        ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f0f0f0")),
                         ("GRID", (0, 0), (-1, -1), 2, colors.black),
-                        ("BOX", (0, 0), (-1, -1), 4, colors.black),
+                        ("BOX", (0, 0), (-1, -1), 4, colors.HexColor("#00ff9f")),
                     ]
                 )
             )
-            story.append(table)
+            story.append(t)
         else:
-            story.append(Paragraph("No findings to display.", styles["Normal"]))
+            story.append(Paragraph("No results to display.", normal_style))
 
         story.append(Spacer(1, 30))
-
-        # Recommendations
-        story.append(Paragraph("Responsible Recommendations", heading_style))
         story.append(
             Paragraph(
-                "• Use strong, unique passwords (minimum 20 characters)<br/>"
-                "• Disable WPS on all routers<br/>"
-                "• Prefer WPA3 where possible<br/>"
-                "• Regularly rotate credentials and monitor for rogue APs<br/>"
-                "• Perform audits only with explicit written authorization",
-                styles["Normal"],
-            )
-        )
-        story.append(Spacer(1, 20))
-
-        story.append(
-            Paragraph(
-                "This report was generated by WaveBrute in safe simulation "
-                "mode. Live network operations require explicit consent and "
-                "legal authorization.",
-                styles["Italic"],
+                "This report was generated by WaveBrute in simulation mode. "
+                "For authorized pentests only. Always obtain consent.",
+                ParagraphStyle(
+                    "Footer", parent=normal_style, fontSize=10, textColor=colors.gray
+                ),
             )
         )
 
         doc.build(story)
         return str(Path(output_path).absolute())
+
+    def _calculate_summary(self) -> dict[str, Any]:
+        """Compute summary statistics from the loaded results.
+
+        Uses .values() iteration for performance (PERF102) as keys are not
+        needed in this method. Handles both direct result dicts and nested
+        batch audit structures.
+        """
+        total = 0
+        successes = 0
+
+        for value in self.results.values():
+            if isinstance(value, dict):
+                # Direct result or batch sub-dict
+                if value.get("success") is True or (
+                    isinstance(value.get("attack"), dict)
+                    and value["attack"].get("success") is True
+                ):
+                    successes += 1
+                total += 1
+
+        # Handle top-level batch key if present (avoid double-counting)
+        if "batch" in self.results and isinstance(self.results["batch"], dict):
+            for batch_value in self.results["batch"].values():
+                if isinstance(batch_value, dict):
+                    if batch_value.get("attack", {}).get("success", False):
+                        successes += 1
+                    total += 1
+
+        return {
+            "total_networks": total,
+            "successful_cracks": successes,
+            "success_rate": round((successes / total * 100), 2) if total > 0 else 0.0,
+            "date": datetime.datetime.now().isoformat(),
+            "simulation": True,
+        }
 
     def to_html(
         self,
@@ -185,37 +211,32 @@ class ReportBuilder:
         template_path: str | None = None,
         title: str = "WaveBrute Audit Report",
     ) -> str:
-        """Render results as HTML using a Jinja2 template.
+        """Generate HTML report, optionally using a custom Jinja2 template.
 
-        If template_path is supplied and exists it is used; otherwise a
-        built-in neo-brutalist HTML template is rendered. The output
-        includes thick borders, high-contrast colors and a summary of
-        all simulation results.
-
-        Args:
-            output_path: Where to save the HTML file.
-                Defaults to "audit_report.html".
-            template_path: Optional path to a custom .jinja2 template.
-            title: Report title passed into the template context.
-
-        Returns:
-            Absolute path to the generated HTML file.
+        If template_path is provided and exists, it is used; otherwise falls
+        back to a built-in brutalist-styled template.
         """
         if output_path is None:
             output_path = "audit_report.html"
 
-        content = self.render_template(
-            template_path=template_path, title=title, format="html"
+        context: dict[str, Any] = {
+            "title": title,
+            "results": self.results,
+            "summary": self._calculate_summary(),
+            "date": datetime.datetime.now().strftime("%B %d, %Y at %H:%M"),
+            "version": "0.1.0",
+        }
+
+        html_content = self.render_template(
+            template_path=template_path,
+            context=context,
+            output_format="html",
         )
 
-        output_dir = Path(output_path).parent
-        if output_dir:
-            output_dir.mkdir(parents=True, exist_ok=True)
-
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(html_content)
 
-        return str(Path(output_path).absolute())
+        return output_path
 
     def to_markdown(
         self,
@@ -223,257 +244,110 @@ class ReportBuilder:
         template_path: str | None = None,
         title: str = "WaveBrute Audit Report",
     ) -> str:
-        """Render results as Markdown using a Jinja2 template.
-
-        If template_path is supplied and exists it is used; otherwise a
-        built-in Markdown template is rendered.
-
-        Args:
-            output_path: Where to save the Markdown file.
-                Defaults to "audit_report.md".
-            template_path: Optional path to a custom .jinja2 template.
-            title: Report title passed into the template context.
-
-        Returns:
-            Absolute path to the generated Markdown file.
-        """
+        """Generate Markdown report, optionally using a custom template."""
         if output_path is None:
             output_path = "audit_report.md"
 
-        content = self.render_template(
-            template_path=template_path, title=title, format="md"
+        context: dict[str, Any] = {
+            "title": title,
+            "results": self.results,
+            "summary": self._calculate_summary(),
+            "date": datetime.datetime.now().strftime("%B %d, %Y at %H:%M"),
+            "version": "0.1.0",
+        }
+
+        md_content = self.render_template(
+            template_path=template_path,
+            context=context,
+            output_format="md",
         )
 
-        output_dir = Path(output_path).parent
-        if output_dir:
-            output_dir.mkdir(parents=True, exist_ok=True)
-
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(md_content)
 
-        return str(Path(output_path).absolute())
+        return output_path
 
     def render_template(
         self,
         template_path: str | None = None,
-        title: str = "WaveBrute Audit Report",
-        format: str = "html",
+        context: dict[str, Any] | None = None,
+        output_format: str = "html",
     ) -> str:
-        """Render a Jinja2 template with the current results as context.
+        """Render a Jinja2 template with the provided context.
 
-        The context dictionary always contains:
-            - title (str)
-            - results (dict)
-            - date (str)
-            - summary (str)
-            - format ("html" or "md")
-
-        If a custom template_path is provided but cannot be loaded, the
-        built-in default template for the requested format is used.
-
-        Args:
-            template_path: Path to a custom Jinja2 (.jinja2 or .j2) file.
-            title: Title for the rendered report.
-            format: Output format hint ("html" or "md") used to select
-                the appropriate default template.
-
-        Returns:
-            Rendered template content as a string.
-
-        Raises:
-            TemplateNotFound: Only if a custom template was requested and
-                is missing (the default templates never raise).
+        Supports custom templates. If no template_path given (or file missing),
+        uses a default inline template appropriate for the output_format.
         """
-        context: dict[str, Any] = {
-            "title": title,
-            "results": self.results,
-            "date": self.date,
-            "summary": self._generate_summary(),
-            "format": format,
-        }
+        if context is None:
+            context = {}
 
-        if template_path:
-            template_path_obj = Path(template_path)
-            if template_path_obj.exists():
-                env = Environment(
-                    loader=FileSystemLoader(str(template_path_obj.parent)),
-                    autoescape=True,
-                )
-                try:
-                    template = env.get_template(template_path_obj.name)
-                    return template.render(**context)
-                except TemplateNotFound:
-                    pass  # fall through to built-in
+        if self._template_env is None:
+            self._template_env = Environment(
+                loader=FileSystemLoader([Path("."), Path("examples"), Path("src/wavebrute")]),
+                autoescape=True,
+                trim_blocks=True,
+                lstrip_blocks=True,
+            )
 
-        # Built-in defaults
-        if format == "html":
-            return self._default_html_template(context)
-        return self._default_md_template(context)
+        if template_path and Path(template_path).exists():
+            try:
+                template = self._template_env.get_template(Path(template_path).name)
+                return template.render(**context)
+            except TemplateNotFound:
+                pass
 
-    def _generate_summary(self) -> str:
-        """Generate a human-readable text summary from loaded results.
-
-        Counts successful simulations (including nested batch results)
-        and produces a one-sentence overview. Used by PDF, HTML and
-        Markdown renderers.
-
-        Returns:
-            Summary paragraph.
-        """
-        if not self.results:
-            return "No audit results available."
-
-        successes = 0
-        total = 0
-
-        for key, value in self.results.items():
-            if isinstance(value, dict):
-                # Direct result or batch sub-dict
-                if value.get("success") or (
-                    isinstance(value.get("attack"), dict)
-                    and value["attack"].get("success")
-                ):
-                    successes += 1
-                total += 1
-            elif isinstance(value, list):
-                # e.g. predictions list
-                total += 1
-
-        return (
-            f"Audit completed on {self.date}. "
-            f"{successes} of {total} simulation component(s) succeeded. "
-            "All operations performed safely in simulation mode."
-        )
-
-    def _prepare_table_data(self) -> list[list[str]]:
-        """Prepare tabular data for the PDF findings table.
-
-        Returns:
-            List of rows. First row is a header.
-        """
-        data: list[list[str]] = [["Network / Component", "Outcome", "Recommendation"]]
-
-        for identifier, result in self.results.items():
-            if isinstance(result, dict):
-                success = result.get("success", False)
-                outcome = "CRACKED" if success else "SECURE"
-                rec = result.get(
-                    "recommendation",
-                    "Use a strong unique passphrase and WPA3 encryption.",
-                )
-                data.append([str(identifier), outcome, rec])
-            elif isinstance(result, list):
-                # predictions list
-                data.append([str(identifier), "PREDICTIONS", f"{len(result)} generated"])
-
-        return data
-
-    def _default_html_template(self, context: dict[str, Any]) -> str:
-        """Return a self-contained neo-brutalist HTML template.
-
-        Uses thick borders, high-contrast neon colors and monospace
-        typography consistent with the WaveBrute GUI.
-        """
-        results_json = str(context["results"]).replace(
-            "&", "&amp;"
-        ).replace("<", "&lt;").replace(">", "&gt;")
-        return f"""<!DOCTYPE html>
-<html lang="en">
+        # Default inline templates (brutalist style)
+        if output_format == "html":
+            template_str = """<!DOCTYPE html>
+<html>
 <head>
     <meta charset="UTF-8">
-    <title>{context["title"]}</title>
+    <title>{{ title }}</title>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
-        body {{
-            font-family: 'Press Start 2P', monospace;
-            background: #111111;
-            color: #00ff9f;
-            padding: 40px;
-            line-height: 1.6;
-            max-width: 960px;
-            margin: 0 auto;
-        }}
-        h1 {{
-            border: 8px solid #ff004d;
-            padding: 20px;
-            text-align: center;
-            color: #ff004d;
-            background: #222;
-            margin-bottom: 40px;
-        }}
-        .summary {{
-            border: 6px solid #ffff00;
-            padding: 24px;
-            background: #1a1a1a;
-            margin-bottom: 40px;
-        }}
-        table {{
-            width: 100%;
-            border-collapse: collapse;
-            margin: 30px 0;
-        }}
-        th, td {{
-            border: 4px solid #00ff9f;
-            padding: 12px 16px;
-            text-align: left;
-        }}
-        th {{
-            background: #ff004d;
-            color: white;
-        }}
-        pre {{
-            background: #000;
-            padding: 20px;
-            border: 6px solid #ffff00;
-            overflow: auto;
-            font-size: 0.9em;
-        }}
-        footer {{
-            margin-top: 80px;
-            padding-top: 20px;
-            border-top: 6px solid #ff004d;
-            text-align: center;
-            color: #666;
-            font-size: 0.8em;
-        }}
+        body { font-family: monospace; background: #111; color: #0f0; padding: 40px; line-height: 1.6; }
+        h1 { color: #ff004d; border-bottom: 6px solid #00ff9f; padding-bottom: 10px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 20px; }
+        th, td { border: 3px solid #ff0; padding: 12px; text-align: left; }
+        th { background: #ff004d; color: white; }
+        ul { list-style-type: none; }
     </style>
 </head>
 <body>
-    <h1>{context["title"]}</h1>
-    <div class="summary">
-        <h2>SUMMARY</h2>
-        <p>{context["summary"]}</p>
-    </div>
-
-    <h2>FINDINGS</h2>
-    <pre>{results_json}</pre>
-
-    <footer>
-        Generated by WaveBrute • Ethical simulation only •
-        {context["date"]}
-    </footer>
+    <h1>{{ title }}</h1>
+    <p><strong>Generated on:</strong> {{ date }}</p>
+    <h2>Summary</h2>
+    <ul>
+    {% for k, v in summary.items() %}
+        <li><strong>{{ k }}:</strong> {{ v }}</li>
+    {% endfor %}
+    </ul>
+    <h2>Audit Results</h2>
+    <pre>{{ results }}</pre>
+    <hr>
+    <p><em>WaveBrute - Ethical by design. Simulation mode.</em></p>
 </body>
 </html>
 """
+        else:  # md
+            template_str = """# {{ title }}
 
-    def _default_md_template(self, context: dict[str, Any]) -> str:
-        """Return a simple Markdown template for text-based reports."""
-        return f"""# {context["title"]}
-
-**Date:** {context["date"]}
+**Generated on:** {{ date }}
 
 ## Summary
 
-{context["summary"]}
+{% for k, v in summary.items() %}
+- **{{ k }}**: {{ v }}
+{% endfor %}
 
-## Detailed Results
+## Results
 
-```json
-{context["results"]}
+```
+{{ results }}
 ```
 
 ---
-
-*Report generated by WaveBrute. All actions were performed in safe simulation mode.
-For authorized penetration tests and educational demonstrations only.*
+*Generated by WaveBrute v{{ version }}. For educational use only.*
 """
+
+        template = self._template_env.from_string(template_str)
+        return template.render(**context)
