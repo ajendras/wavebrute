@@ -61,7 +61,7 @@ def scan(interface: str | None = None, simulation: bool = True, json_output: boo
 @click.option("--output", default=None, help="Output filename")
 @click.option("--plugin", default=None, help="Load mutator plugin .py file")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def wordlist(ssid: str, size: int, output: str | None, plugin: str | None, json_output: bool = False) -> None:
+def wordlist(ssid: str = "Cafe_Rouge_FreeWiFi", size: int = 1500, output: str | None = None, plugin: str | None = None, json_output: bool = False) -> None:
     """Generate targeted wordlist from SSID."""
     auditor = Auditor(simulation_mode=True)
     if plugin and os.path.exists(plugin):
@@ -105,7 +105,7 @@ def wordlist(ssid: str, size: int, output: str | None, plugin: str | None, json_
 @click.option("--max-attempts", default=12000, type=int)
 @click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
+def attack(ssid: str = "Linksys-5G", max_attempts: int = 12000, simulation: bool = True, json_output: bool = False) -> None:
     """Simulate brute force attack on target SSID."""
     auditor = Auditor(simulation_mode=simulation)
     try:
@@ -145,7 +145,7 @@ def attack(ssid: str, max_attempts: int, simulation: bool, json_output: bool = F
 @click.option("--max-attempts", default=8000, type=int)
 @click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
+def pmkid(ssid: str = "Vulnerable-Router", max_attempts: int = 8000, simulation: bool = True, json_output: bool = False) -> None:
     """Simulate PMKID attack (no client needed)."""
     auditor = Auditor(simulation_mode=simulation)
     try:
@@ -184,7 +184,7 @@ def pmkid(ssid: str, max_attempts: int, simulation: bool, json_output: bool = Fa
 @click.option("--max-attempts", default=11000, type=int)
 @click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def wps(ssid: str, max_attempts: int, simulation: bool, json_output: bool = False) -> None:
+def wps(ssid: str = "IoT-Devices", max_attempts: int = 11000, simulation: bool = True, json_output: bool = False) -> None:
     """Simulate WPS 8-digit PIN brute force."""
     auditor = Auditor(simulation_mode=simulation)
     try:
@@ -224,7 +224,7 @@ def wps(ssid: str, max_attempts: int, simulation: bool, json_output: bool = Fals
 @click.option("--ssid", default=None, help="Target SSID (optional)")
 @click.option("--output", default=None, help="Output .22000 path")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def hashcat(ssid: str | None, output: str | None, json_output: bool = False) -> None:
+def hashcat(ssid: str | None = None, output: str | None = None, json_output: bool = False) -> None:
     """Export a simulation hashcat .22000 file."""
     if ssid is None:
         ssid = "Cafe_Rouge_FreeWiFi"
@@ -262,7 +262,7 @@ def hashcat(ssid: str | None, output: str | None, json_output: bool = False) -> 
 @click.option("--format", default="pdf", help="Output format (pdf, html, md)")
 @click.option("--template", default=None, help="Custom Jinja2 template")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def report(title: str, format: str, template: str | None = None, json_output: bool = False) -> None:
+def report(title: str = "WaveBrute Ethical Audit", format: str = "pdf", template: str | None = None, json_output: bool = False) -> None:
     """Build a PDF/Markdown/HTML report from collected results."""
     auditor = Auditor(simulation_mode=True)
     # populate some results
@@ -295,7 +295,7 @@ def report(title: str, format: str, template: str | None = None, json_output: bo
 @click.option("--output", default=None, help="Hashcat output path")
 @click.option("--simulation/--no-simulation", default=True, help="Run in safe simulation mode")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
-def handshake(capfile: str, export_hashcat: bool, output: str | None, simulation: bool, json_output: bool = False) -> None:
+def handshake(capfile: str, export_hashcat: bool = False, output: str | None = None, simulation: bool = True, json_output: bool = False) -> None:
     """Analyze a capture file (falls back to simulation if missing)."""
     auditor = Auditor(simulation_mode=simulation)
     analysis = auditor.analyze_handshake(capfile)
@@ -325,9 +325,9 @@ def handshake(capfile: str, export_hashcat: bool, output: str | None, simulation
 @main.command()
 @click.argument("ssids", nargs=-1)
 @click.option("--max-attempts", default=4000, type=int)
-@click.option("--include-pmkid", is_flag=True, default=True)
-@click.option("--include-predictions", is_flag=True, default=True, help="Include AI predictions")
-@click.option("--include-wps", is_flag=True, default=True, help="Include WPS PIN simulation")
+@click.option('--include-pmkid/--no-include-pmkid', default=True, help="Include PMKID simulation")
+@click.option('--include-predictions/--no-include-predictions', default=True, help="Include AI predictions")
+@click.option('--include-wps/--no-include-wps', default=True, help="Include WPS PIN simulation")
 @click.option("--json", "json_output", is_flag=True, default=False, help="Output structured machine-readable JSON")
 def batch(ssids: tuple[str, ...], max_attempts: int = 4000, include_pmkid: bool = True, include_predictions: bool = True, include_wps: bool = True, json_output: bool = False) -> None:
     """Perform batch simulation audit on multiple SSIDs.
@@ -391,7 +391,7 @@ def ethics(json_output: bool = False) -> None:
             ],
             "message": "Ethics consent logged. Thank you for being responsible."
         }
-        click.echo(json.dumps(data, indent=2))
+        click.echo(json.dumps(data, indent=2, default=str))
         return
     cm.show_checklist()
     click.confirm("I agree to use this tool only for authorized, ethical audits", abort=True)

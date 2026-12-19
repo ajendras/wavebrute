@@ -184,7 +184,7 @@ wavebrute report --title "Classroom WiFi Audit"
 wavebrute report --title "Branded Audit" --format html --template examples/custom_report_template.jinja2
 
 # New: batch audit multiple networks (all simulations)
-wavebrute batch "Cafe_Rouge_FreeWiFi" "IoT-Devices" "Linksys-5G" --max-attempts 4000
+wavebrute batch "Cafe_Rouge_FreeWiFi" "IoT-Devices" "Linksys-5G" --max-attempts 4000 --no-include-wps
 
 # Dedicated handshake capture analysis + optional hashcat export
 wavebrute handshake handshake.cap --export-hashcat --output target.22000 --simulation
@@ -333,7 +333,7 @@ Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Da
 | `hash_mode`         | `22000`     | Hashcat hash type used by `export_for_hashcat()` (modern combined PMKID/handshake format) |
 | `mutators`          | `[]`        | List of registered mutator callables (via `register_mutator()` or loaded plugins). Built-ins include number suffixes, leetspeak and case variations. |
 | `ai_model`          | `TinyPasswordModel` | Bundled tiny pure-Python on-device model for password prediction. Trained offline on a synthetic corpus of weak passwords and SSID associations; zero extra runtime dependencies. Used by `generate_ai_suggestions`, `predict_passwords()` and wordlist augmentation. |
-| `batch`             | N/A         | `batch_audit(ssids, max_attempts=8000, include_pmkid=True, include_predictions=True, include_wps=True)` and corresponding CLI `batch` subcommand. Controls which simulation components (PMKID, predictions, WPS) to include per network. Aggregates results for unified reporting. |
+| `batch`             | N/A         | `batch_audit(ssids, max_attempts=8000, include_pmkid=True, include_predictions=True, include_wps=True)` and corresponding CLI `batch` subcommand. Controls which simulation components (PMKID, predictions, WPS) to include per network. Aggregates results for unified reporting. CLI now supports `--no-include-pmkid`, `--no-include-predictions` and `--no-include-wps` to selectively disable components. |
 | `dark_theme`        | `False`     | GUI only. Set via constructor (`WaveBruteApp(dark_theme=True)`) or toggle button in header. Dark variant uses near-black background with neon accents while retaining thick borders and brutalist contrast. |
 | `template_path`     | `None`      | Path to a custom Jinja2 (.jinja2/.j2) file. Used by `build_report(format="html|md", template_path=...)`. Template receives context vars: `title`, `results`, `date`, `summary`. See `examples/custom_report_template.jinja2`. |
 | `--json`            | `False`     | CLI only. When provided to any command, switches to structured JSON output (keys include `command`, `success`, `simulation`, plus command-specific data such as `networks`, `result`, `output_file`, `analysis`). Ideal for machine parsing and automation. |
@@ -403,7 +403,7 @@ pytest
 
 The test suite (`tests/test_auditor.py`) covers `Auditor` initialisation, `simulate_attack` (including deterministic success path), the new `simulate_pmkid_attack`, wordlist augmentation, ethics consent checks (with mocked checklist), `analyze_handshake`, `export_for_hashcat`, `build_report`, error paths, full integration flows, **the new plugin system** (custom mutators + dynamic plugin loading from .py files), **and the bundled `TinyPasswordModel` + `predict_passwords()`** — all in safe simulation mode with no real network activity. New tests were added for `batch_audit()` (including consent mocking, error paths, result aggregation and parameter combinations) and for the new `simulate_wps_attack()` (deterministic PIN recovery, recommendations, consent enforcement). CLI tests now cover the new `handshake` command (analysis, export, simulation fallback, error handling). **New tests cover the configurable Jinja2 templates** (valid rendering of custom files for HTML/Markdown, context variables, error handling for missing templates). Tests were updated to cover the new `--json` output for all CLI commands.
 
-Integration tests using `click.testing.CliRunner` have been added to exercise full CLI workflows end-to-end for every command (`scan`, `wordlist`, `attack`, `pmkid`, `wps`, `hashcat`, `report`, `handshake`, `batch`, `ethics`), both with and without `--json`, verifying structured output, exit codes, generated files (via isolated filesystem), and error handling for invalid inputs.
+Integration tests using `click.testing.CliRunner` have been added to exercise full CLI workflows end-to-end for every command (`scan`, `wordlist`, `attack`, `pmkid`, `wps`, `hashcat`, `report`, `handshake`, `batch`, `ethics`), both with and without `--json`, verifying structured output, exit codes, generated files (via isolated filesystem), and error handling for invalid inputs. The batch tests now explicitly cover `--no-include-*` flag combinations.
 
 The new `tests/test_gui.py` adds comprehensive, headless coverage for the Kivy GUI:
 - `WaveBruteApp` initialization, ScreenManager setup and `toggle_theme()` (light/dark neo-brutalist palettes with neon accents and thick borders)
