@@ -73,6 +73,8 @@ Existing wireless testing tools are either ancient CLIs or shady mobile apps wit
 
 These serve as templates and are automatically used by `WordlistGenerator`, `simulate_attack()`, `simulate_pmkid_attack()` and `predict_passwords()` once loaded.
 
+**Audit log CSV** — `ConsentManager` records every action. `Auditor.export_audit_log()` produces a CSV with rich details (including JSON-serialized context). The dedicated example script `examples/audit_log_demo.py` loads the log, parses the JSON detail column, computes action statistics, builds a chronological timeline and prints compliance recommendations. Ideal for trainers, classroom exercises and audit documentation.
+
 ## 📦 Installation
 
 **Requirements:** Python 3.9+, `kivy`, `scapy`, `reportlab`, `jinja2`, `click`. For live scanning a wireless interface is needed (simulation mode requires nothing). For Android builds, install Buildozer.
@@ -310,6 +312,33 @@ print("Generated custom HTML report:", path)
 ```
 </details>
 
+<details><summary>Audit log CSV export and analysis</summary>
+
+```python
+from wavebrute import Auditor
+import csv
+import json
+from collections import Counter
+
+auditor = Auditor(simulation_mode=True)
+auditor.scan()
+auditor.simulate_attack("DemoNet")
+auditor.simulate_wps_attack("DemoNet")
+
+log_path = auditor.export_audit_log("audit_log.csv")
+print("Audit log saved:", log_path)
+
+# Basic analysis (full version in examples/audit_log_demo.py)
+with open(log_path, encoding="utf-8") as f:
+    reader = csv.DictReader(f)
+    logs = [row for row in reader]
+
+print(f"Total logged actions: {len(logs)}")
+actions = Counter(row["action"] for row in logs)
+print("Action counts:", dict(actions))
+```
+</details>
+
 <details><summary>GUI usage</summary>
 
 Launch with `python -m wavebrute.gui.app`. The app provides four screens (`ScanScreen`, `AttackScreen`, `CaptureScreen`, `ReportScreen`) that share a single `Auditor` instance. All buttons use the `BrutalistButton` and `BrutalistLabel` widgets with 4px thick borders and 6dp hard shadows. A persistent header contains a theme toggle button ("DARK"/"LIGHT") that switches between light and dark neo-brutalist modes while preserving brutalist contrast (neon pink `#ff004d`, lime `#00ff9f`, yellow borders on near-black background for dark mode). The **CaptureScreen** implements capture file upload via a FileChooser popup (filtered to .cap/.pcap/.pcapng) and displays full handshake analysis results (leveraging `analyze_handshake()` and automatic simulation fallback when the file is absent). The Attack screen includes a dedicated PMKID simulation button and a new WPS simulation button. **Android UI now uses `kivy.metrics.dp` for all sizes with minimum 64dp touch targets for proper scaling and finger-friendly interaction across device densities.**
@@ -337,6 +366,7 @@ Prebuilt signed APKs are produced by CI and attached to every GitHub Release. Da
 | `dark_theme`        | `False`     | GUI only. Set via constructor (`WaveBruteApp(dark_theme=True)`) or toggle button in header. Dark variant uses near-black background with neon accents while retaining thick borders and brutalist contrast. |
 | `template_path`     | `None`      | Path to a custom Jinja2 (.jinja2/.j2) file. Used by `build_report(format="html|md", template_path=...)`. Template receives context vars: `title`, `results`, `date`, `summary`. See `examples/custom_report_template.jinja2`. |
 | `--json`            | `False`     | CLI only. When provided to any command, switches to structured JSON output (keys include `command`, `success`, `simulation`, plus command-specific data such as `networks`, `result`, `output_file`, `analysis`). Ideal for machine parsing and automation. |
+| `audit_log`         | `audit_log.csv` | Default output path for `export_audit_log()`. The demo script `examples/audit_log_demo.py` parses this file for action counts, timeline and compliance summary. |
 
 ## 🧩 Architecture
 
@@ -385,6 +415,7 @@ The central `Auditor` class orchestrates scanning, simulation, handshake analysi
 │       └── test_auditor.py        # Pytest cases for simulation, ethics, reporting
 ├── examples/
 │   ├── audit_flow.py              # Runnable full pipeline: scan → wordlist → simulated attack → pmkid → wps → hashcat export → report
+│   ├── audit_log_demo.py          # Demonstrates ConsentManager audit_log CSV export and post-processing analysis (statistics, timeline, recommendations)
 │   ├── custom_report_template.jinja2 # Example custom Jinja2 template demonstrating brutalist styling and context usage
 │   └── plugins/
 │       ├── leet.py                # Leetspeak variations (@, 3, !, $)
@@ -444,7 +475,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Update Mermaid architecture diagram in README.md with latest components
 - [x] Optimize WordlistGenerator duplicate removal using sets for faster generation
 - [x] Add comprehensive docstrings and type hints to all methods in report.py
-- [ ] Create new example script demonstrating audit_log CSV export and analysis
+- [x] Create new example script demonstrating audit_log CSV export and analysis
 - [ ] Add pre-commit config with ruff, black and mypy for DX enforcement
 
 > 🤖 This roadmap is worked through continuously — ideas and PRs welcome!
