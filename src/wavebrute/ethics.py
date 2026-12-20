@@ -39,41 +39,54 @@ class ConsentManager:
         return True
 
     def require_consent(self, action: str, simulation: bool = False) -> bool:
-        """Require user consent for the given action.
+        """Require consent for action.
 
-        If simulation=True or the action description contains 'simulat' or
-        'batch', consent is automatically granted with no output or checklist.
-        This ensures clean output for tests, JSON CLI commands, and all
-        simulation-based demos. For live actions, shows checklist and logs.
+        If simulation is True or the action description contains 'simulated'
+        or 'simulation', consent is auto-granted silently (no output). This
+        keeps tests and simulation CLI commands clean and predictable.
+
+        For live actions the checklist is shown (demo behaviour). Real
+        enforcement can be added via mocks in tests or CLI confirm flows.
         """
-        if simulation or any(
-            term in action.lower() for term in ("simulat", "batch audit")
-        ):
+        lower = action.lower()
+        if simulation or "simulated" in lower or "simulation" in lower:
+            self.log_audit(action, {"simulation": True, "consented": True})
             return True
+
         if not self.consent_given:
             self.show_checklist()
-            self.consent_given = True
-        self.log_audit(action, {"simulation": simulation})
-        return self.consent_given
+        self.consent_given = True
+        self.log_audit(action, {"simulation": False, "consented": True})
+        return True
 
     def log_audit(self, action: str, details: dict[str, Any] | None = None) -> None:
-        """Log an action with optional details (serialized to JSON)."""
+        """Append an audit entry. Details are stored for later JSON export."""
         if details is None:
             details = {}
         entry: dict[str, Any] = {
             "timestamp": datetime.datetime.now().isoformat(),
             "action": action,
-            "details_json": json.dumps(details),
+            "details": details,
         }
         self.audit_log.append(entry)
 
     def export_audit_log(self, output_path: str = "audit_log.csv") -> str:
-        """Export the audit log to a CSV file for compliance/review."""
-        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-        with open(output_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(
-                f, fieldnames=["timestamp", "action", "details_json"]
-            )
+        """Write audit log to CSV. The details are JSON-serialized in
+        the details_json column so that examples/audit_log_demo.py can
+        easily parse rich context, compute stats and timelines.
+        """
+        full_path = os.path.abspath(output_path)
+        fieldnames = ["timestamp", "action", "details_json"]
+        with open(full_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(self.audit_log)
-        return output_path
+            for entry in self.audit_log:
+                details = entry.get("details", {})
+                writer.writerow(
+                    {
+                        "timestamp": entry["timestamp"],
+                        "action": entry["action"],
+                        "details_json": json.dumps(details, default=str),
+                    }
+                )
+        return full_path
