@@ -99,6 +99,13 @@ buildozer -c android debug
 
 Run tests with `pytest`.
 
+**Development:** Code quality and formatting are enforced locally via pre-commit (ruff for linting/autofix, black for formatting, mypy for type checking). Install the hooks with:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
 ## ⚡ Quick start
 
 ```python
@@ -476,7 +483,7 @@ All GUI tests run without a display and preserve the brutalist styling and ethic
 - [x] Optimize WordlistGenerator duplicate removal using sets for faster generation
 - [x] Add comprehensive docstrings and type hints to all methods in report.py
 - [x] Create new example script demonstrating audit_log CSV export and analysis
-- [ ] Add pre-commit config with ruff, black and mypy for DX enforcement
+- [x] Add pre-commit config with ruff, black and mypy for DX enforcement
 
 > 🤖 This roadmap is worked through continuously — ideas and PRs welcome!
 <!-- roadmap:end -->
